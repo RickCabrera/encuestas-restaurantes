@@ -32,6 +32,8 @@ export type SubmitPayload = {
   tableRef?: string | null;
   /** Celular para el programa de puntos (10 dígitos). */
   phone?: string | null;
+  /** Código de WhatsApp ya verificado (cuando el servidor pide verificación). */
+  loyaltyOtpId?: string | null;
   website?: string; // honeypot
 };
 
@@ -39,7 +41,54 @@ export type SubmitPayload = {
 export type LoyaltyOutcome =
   | { status: "earned"; points: number; balance: number }
   | { status: "already_today"; balance: number }
-  | { status: "invalid_phone" };
+  | { status: "invalid_phone" }
+  | { status: "unverified" };
+
+/** Respuesta al pedir el código de WhatsApp para ganar puntos. */
+export type CodeRequestOutcome =
+  | { status: "sent"; otpId: string; maskedPhone: string; resendInSec: number }
+  | { status: "not_required" }
+  | { status: "already_today"; balance: number }
+  | { status: "invalid_phone" }
+  | { status: "invalid_number" }
+  | { status: "rate_limited"; retryAfterSec: number }
+  | { status: "send_failed" }
+  | { status: "off" }
+  /** Sin internet (la tablet puede estar desconectada). */
+  | { status: "offline" };
+
+export type CodeVerifyOutcome =
+  | { status: "verified" }
+  | { status: "wrong_code"; attemptsLeft: number }
+  | { status: "expired" }
+  | { status: "too_many_attempts" }
+  | { status: "rate_limited"; retryAfterSec: number }
+  | { status: "offline" };
+
+/** Cómo pide y revisa el código cada pantalla (QR o tablet). Sin esto no se pide código. */
+export type LoyaltyCodeApi = {
+  request: (phone: string) => Promise<CodeRequestOutcome>;
+  verify: (otpId: string, code: string) => Promise<CodeVerifyOutcome>;
+};
+
+/** Llamadas a /api/loyalty/code desde el navegador (con el token de la tablet si hay). */
+export function loyaltyCodeApi(surveyId: string, token?: string | null): LoyaltyCodeApi {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const post = async <T>(url: string, body: unknown): Promise<T | { status: "offline" }> => {
+    try {
+      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), cache: "no-store" });
+      const data = (await res.json().catch(() => null)) as T | null;
+      return data && typeof data === "object" && "status" in data ? data : { status: "offline" };
+    } catch {
+      return { status: "offline" };
+    }
+  };
+  return {
+    request: (phone) => post<CodeRequestOutcome>("/api/loyalty/code", { surveyId, phone }),
+    verify: (otpId, code) => post<CodeVerifyOutcome>("/api/loyalty/code/verify", { otpId, code }),
+  };
+}
 
 export type SubmitOutcome = { loyalty?: LoyaltyOutcome | null } | void;
 

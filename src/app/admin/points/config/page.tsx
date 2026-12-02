@@ -2,10 +2,11 @@ import { and, asc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { restaurants } from "@/db/schema";
-import { Badge, EmptyState, PageHeader, Section } from "@/components/ui/primitives";
+import { Badge, EmptyState, Notice, PageHeader, Section } from "@/components/ui/primitives";
 import { requireAdmin } from "@/lib/auth";
 import { restaurantScope } from "@/lib/authz";
 import { listRewards, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
+import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
 import { AddReward, RewardRowActions, SurveyPointsForm } from "./config-forms";
 
 export const metadata = { title: "Premios y configuración de puntos" };
@@ -30,6 +31,19 @@ export default async function PointsConfigPage() {
         }
         description="Los puntos son de toda la cadena: el comensal junta en una sucursal y canjea en cualquiera."
       />
+
+      <div className="mb-8">
+        {loyaltyVerificationEnabled() ? (
+          <Notice tone="green">
+            Verificación por WhatsApp activa: el comensal confirma su celular con un código para ganar puntos, y para canjear se
+            le manda otro código que debe dictarle al personal.
+          </Notice>
+        ) : (
+          <Notice tone="amber">
+            La verificación por WhatsApp no está configurada: los puntos se ganan y se canjean sin código.
+          </Notice>
+        )}
+      </div>
 
       <Section
         title="Puntos por encuesta"

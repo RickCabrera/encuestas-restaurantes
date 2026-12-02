@@ -9,6 +9,7 @@ import { formatDateTime } from "@/lib/dates";
 import { parseFilters } from "@/lib/filters";
 import { getLoyaltyOverview, getMember, listRewards } from "@/lib/loyalty";
 import { formatPhone, normalizePhone } from "@/lib/phone";
+import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
 import { listAccessibleRestaurants } from "@/lib/queries/restaurants";
 import type { LoyaltyKind } from "@/db/schema";
 import { AdjustForm, RedeemForm } from "./points-forms";
@@ -142,6 +143,7 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
                     </p>
                   ) : (
                     <RedeemForm
+                      verify={loyaltyVerificationEnabled()}
                       phone={member.phone}
                       balance={member.balance}
                       rewards={rewards.map((r) => ({ id: r.id, name: r.name, pointsCost: r.pointsCost }))}

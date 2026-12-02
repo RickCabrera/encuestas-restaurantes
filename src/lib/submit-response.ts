@@ -7,6 +7,9 @@ import { formatDateTime } from "./dates";
 import { escapeHtml, sendEmail } from "./email";
 import { logger } from "./logger";
 import { earnForResponse, type EarnResult } from "./loyalty";
+import { consumeEarnCode } from "./loyalty-otp";
+import { normalizePhone } from "./phone";
+import { loyaltyVerificationEnabled } from "./whatsapp";
 import { AnswerValidationError, isLowScore, validateAnswers, type NormalizedAnswer, type RuleQuestion } from "./survey-rules";
 
 export const submitSchema = z.object({
@@ -18,6 +21,8 @@ export const submitSchema = z.object({
   tableRef: z.string().trim().max(20).optional().nullable(),
   /** Celular para el programa de puntos (opcional). */
   phone: z.string().trim().max(20).optional().nullable(),
+  /** Código de WhatsApp ya verificado (cuando la verificación está activa). */
+  loyaltyOtpId: z.uuid().optional().nullable(),
   website: z.string().optional(), // honeypot
 });
 
@@ -128,7 +133,21 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
       .returning({ id: responses.id });
     if (rows.length === 0) return false; // carrera: ya existía
     if (normalized.length) await tx.insert(answers).values(normalized.map((a) => ({ ...a, responseId: input.id })));
-    if (wantsPoints) {
+    const phone10 = wantsPoints ? normalizePhone(input.phone) : null;
+    const verified =
+      !wantsPoints ||
+      !phone10 ||
+      !loyaltyVerificationEnabled() ||
+      (!!input.loyaltyOtpId &&
+        (await consumeEarnCode(tx, {
+          otpId: input.loyaltyOtpId,
+          organizationId: survey.restaurant.organizationId,
+          restaurantId: survey.restaurantId,
+          phone: phone10,
+        })));
+    if (wantsPoints && !verified) {
+      loyalty = { status: "unverified" };
+    } else if (wantsPoints) {
       loyalty = await earnForResponse(tx, {
         organizationId: survey.restaurant.organizationId,
         restaurantId: survey.restaurantId,
