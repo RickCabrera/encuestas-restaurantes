@@ -3,7 +3,13 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { SurveyRunner } from "@/components/survey/survey-runner";
-import type { LoyaltyOutcome, RunnerRestaurant, RunnerSurvey, SubmitPayload } from "@/components/survey/types";
+import {
+  loyaltyCodeApi,
+  type LoyaltyOutcome,
+  type RunnerRestaurant,
+  type RunnerSurvey,
+  type SubmitPayload,
+} from "@/components/survey/types";
 
 const RESUBMIT_WINDOW_MS = 30 * 60 * 1000;
 
@@ -105,6 +111,7 @@ export function PublicSurvey({
         className="flex-1"
         footer={footer}
         rememberPhoneKey="encuesta:celular"
+        loyaltyCode={withPoints ? loyaltyCodeApi(survey.id) : undefined}
       />
     </div>
   );

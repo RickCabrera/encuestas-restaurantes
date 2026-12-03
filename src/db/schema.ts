@@ -48,6 +48,8 @@ export const pcMode = pgEnum("pc_mode", ["CLOUD", "LOCAL", "SYNC"]);
 export const paymentMethod = pgEnum("payment_method", ["TRANSFER", "CASH", "CARD", "OTHER"]);
 /** Movimiento de puntos: EARN (por contestar una encuesta), REDEEM (canje de un premio), ADJUST (ajuste manual). */
 export const loyaltyKind = pgEnum("loyalty_kind", ["EARN", "REDEEM", "ADJUST"]);
+/** Para qué se pidió un código de WhatsApp: ganar puntos (encuesta) o canjear un premio (panel). */
+export const loyaltyOtpPurpose = pgEnum("loyalty_otp_purpose", ["EARN", "REDEEM"]);
 /** Estado de una solicitud de demo que llegó desde la landing. */
 export const demoRequestStatus = pgEnum("demo_request_status", ["NEW", "CONTACTED", "CONVERTED", "DISCARDED"]);
 
@@ -360,6 +362,42 @@ export const loyaltyTransactions = pgTable(
   ],
 );
 
+/**
+ * Códigos de verificación por WhatsApp del programa de puntos. Prueban que quien gana o canjea
+ * tiene el celular en la mano. Solo existen en esta base (no se sincronizan con la PC).
+ */
+export const loyaltyOtps = pgTable(
+  "loyalty_otps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    phone: text("phone").notNull(),
+    purpose: loyaltyOtpPurpose("purpose").notNull(),
+    /** HMAC del código (nunca se guarda el código). */
+    codeHash: text("code_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    /** Solo REDEEM: el premio que se va a canjear con este código. */
+    rewardId: uuid("reward_id").references(() => loyaltyRewards.id, { onDelete: "cascade" }),
+    requestedById: uuid("requested_by_id").references(() => users.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    /** Id del mensaje en WhatsApp y su estado (sent, delivered, read, failed) según el webhook. */
+    waMessageId: text("wa_message_id"),
+    deliveryStatus: text("delivery_status"),
+    ...timestamps,
+  },
+  (t) => [
+    index("loyalty_otps_phone_idx").on(t.organizationId, t.phone, t.createdAt),
+    index("loyalty_otps_wa_message_idx").on(t.waMessageId),
+  ],
+);
+
 export const passwordResetTokens = pgTable("password_reset_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id")
@@ -639,6 +677,7 @@ export type Payment = typeof payments.$inferSelect;
 export type LoyaltyReward = typeof loyaltyRewards.$inferSelect;
 export type LoyaltyTransaction = typeof loyaltyTransactions.$inferSelect;
 export type LoyaltyKind = (typeof loyaltyKind.enumValues)[number];
+export type LoyaltyOtp = typeof loyaltyOtps.$inferSelect;
 export type DemoRequest = typeof demoRequests.$inferSelect;
 export type Installation = typeof installations.$inferSelect;
 export type OrgLicense = typeof orgLicenses.$inferSelect;

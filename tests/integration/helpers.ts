@@ -22,7 +22,7 @@ export async function resetDb() {
     migrated = true;
   }
   await db.execute(
-    sql`TRUNCATE loyalty_transactions, loyalty_rewards, answers, responses, questions, surveys, devices, user_restaurants, password_reset_tokens, signup_invites, rate_limits, payments, demo_requests, app_settings, installations, org_licenses, sync_deletions, login_tokens, restaurants, users, organizations CASCADE`,
+    sql`TRUNCATE loyalty_otps, loyalty_transactions, loyalty_rewards, answers, responses, questions, surveys, devices, user_restaurants, password_reset_tokens, signup_invites, rate_limits, payments, demo_requests, app_settings, installations, org_licenses, sync_deletions, login_tokens, restaurants, users, organizations CASCADE`,
   );
 }
 
@@ -238,6 +238,7 @@ const TABLES = [
   "password_reset_tokens",
   "loyalty_rewards",
   "loyalty_transactions",
+  "loyalty_otps",
 ] as const;
 
 /**
@@ -263,6 +264,7 @@ export async function chainFingerprint(orgId: string) {
     password_reset_tokens: sql`t.user_id in ${usr}`,
     loyalty_rewards: sql`t.organization_id = ${orgId}`,
     loyalty_transactions: sql`t.restaurant_id in ${rest}`,
+    loyalty_otps: sql`t.organization_id = ${orgId}`,
   };
   const out: Record<string, string> = {};
   for (const table of TABLES) {

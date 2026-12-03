@@ -5,7 +5,9 @@ import { loyaltyRewards, loyaltyTransactions, restaurants } from "@/db/schema";
 import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
+import { consumeRedeemCode } from "./loyalty-otp";
 import { normalizePhone } from "./phone";
+import { loyaltyVerificationEnabled } from "./whatsapp";
 
 /**
  * Programa de puntos. El comensal deja su celular al terminar la encuesta y gana los puntos que
@@ -43,7 +45,9 @@ export type EarnResult =
   | { status: "earned"; points: number; balance: number }
   /** Ya ganó hoy en esta sucursal: la encuesta se guarda, pero sin puntos. */
   | { status: "already_today"; balance: number }
-  | { status: "invalid_phone" };
+  | { status: "invalid_phone" }
+  /** Se pidió verificación por WhatsApp y no llegó un código verificado: la encuesta se guarda sin puntos. */
+  | { status: "unverified" };
 
 /**
  * Da los puntos de una respuesta recién guardada (dentro de la misma transacción). El límite de uno
@@ -78,11 +82,27 @@ function assertBranch(user: SessionUser, restaurantId: string) {
   if (!user.restaurantIds.includes(restaurantId)) throw new LoyaltyError("Elige una sucursal");
 }
 
-/** Canjea un premio del catálogo en una sucursal del usuario. Devuelve el saldo que queda. */
-export async function redeemReward(user: SessionUser, input: { phone: string; restaurantId: string; rewardId: string }) {
+/**
+ * Canjea un premio del catálogo en una sucursal del usuario. Devuelve el saldo que queda.
+ * Con WhatsApp configurado exige el código que le llegó al comensal (`otpId` + `code`).
+ */
+export async function redeemReward(
+  user: SessionUser,
+  input: { phone: string; restaurantId: string; rewardId: string; otpId?: string | null; code?: string | null },
+) {
   const phone = normalizePhone(input.phone);
   if (!phone) throw new LoyaltyError("Celular inválido");
   assertBranch(user, input.restaurantId);
+  if (loyaltyVerificationEnabled()) {
+    if (!input.otpId || !input.code) throw new LoyaltyError("Escribe el código que le llegó al cliente por WhatsApp");
+    await consumeRedeemCode(user, {
+      otpId: input.otpId,
+      code: input.code,
+      phone,
+      restaurantId: input.restaurantId,
+      rewardId: input.rewardId,
+    });
+  }
   const reward = await db.query.loyaltyRewards.findFirst({
     where: and(eq(loyaltyRewards.id, input.rewardId), eq(loyaltyRewards.organizationId, user.organizationId)),
   });

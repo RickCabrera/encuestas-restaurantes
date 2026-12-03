@@ -107,6 +107,7 @@ Los comensales pueden ganar puntos al contestar la encuesta (QR o tablet). Al fi
 - **Saldo de la cadena:** los puntos se juntan en cualquier sucursal y se canjean en cualquiera.
 - **Premios:** en la misma página, agrega el catálogo (nombre y puntos que cuesta). Un premio desactivado ya no se puede canjear, pero los canjes pasados lo conservan.
 - **Canjear:** en **Puntos**, busca el celular del comensal, elige el premio y la sucursal, y toca **Canjear**. Si no le alcanza, el sistema no lo permite. Administradores y gerentes pueden canjear (los gerentes, en sus sucursales).
+- **Verificación por WhatsApp:** si está activa, el comensal confirma su celular con un código que le llega por WhatsApp para ganar puntos, y para canjear se le manda otro código que te tiene que dictar. Ver [WHATSAPP.md](WHATSAPP.md).
 - **Ajustes manuales:** solo administradores, con motivo (p. ej. una compensación). El saldo nunca queda en negativo.
 
 En el celular del comensal se muestra cuántos puntos ganó y su saldo. En la tablet solo se confirma el celular (la respuesta se envía en segundo plano).

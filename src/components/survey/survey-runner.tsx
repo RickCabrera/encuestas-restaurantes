@@ -7,6 +7,7 @@ import { maskPhone, normalizePhone } from "@/lib/phone";
 import { QuestionInput } from "./question-input";
 import {
   type AnswerValue,
+  type LoyaltyCodeApi,
   type LoyaltyOutcome,
   readableOn,
   type RunnerRestaurant,
@@ -38,6 +39,11 @@ export type SurveyRunnerProps = {
    * del restaurante, que la usan muchas personas).
    */
   rememberPhoneKey?: string;
+  /**
+   * Pedir y revisar el código de WhatsApp antes de dar puntos. Si el servidor no pide verificación
+   * contesta "not_required" y se envía como antes. Sin esta prop (vista previa) no se pide código.
+   */
+  loyaltyCode?: LoyaltyCodeApi;
 };
 
 function readPhone(key?: string) {
@@ -60,6 +66,7 @@ export function SurveyRunner({
   footer,
   className,
   rememberPhoneKey,
+  loyaltyCode,
 }: SurveyRunnerProps) {
   const [stage, setStage] = useState<Stage>(showWelcome ? "welcome" : "questions");
   const [index, setIndex] = useState(0);
@@ -73,6 +80,14 @@ export function SurveyRunner({
   /** El envío salió de la pantalla de puntos (para seguir mostrándola mientras se envía). */
   const [fromPoints, setFromPoints] = useState(false);
   const lastPhone = useRef<string | null>(null);
+  const lastOtp = useRef<string | null>(null);
+  /** Paso dentro de "points": escribir el celular o el código que llegó por WhatsApp. */
+  const [pointsStep, setPointsStep] = useState<"phone" | "code">("phone");
+  const [busy, setBusy] = useState(false);
+  const [otp, setOtp] = useState<{ id: string; masked: string; phone: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
   const points = survey.loyaltyPoints ?? 0;
   const askPhone = points > 0;
   const startedAt = useRef<string>(new Date().toISOString());
@@ -106,7 +121,7 @@ export function SurveyRunner({
   // Mueve el foco a la pregunta al cambiar, para lectores de pantalla y teclado.
   useEffect(() => {
     if (stage === "questions" || stage === "points") headingRef.current?.focus();
-  }, [index, stage]);
+  }, [index, stage, pointsStep]);
 
   useEffect(() => {
     // Leer localStorage solo en el cliente; evita desajustes de hidratación.
@@ -121,10 +136,16 @@ export function SurveyRunner({
   };
 
   const submit = useCallback(
-    async (finalAnswers: Record<string, AnswerValue>, withPhone: string | null) => {
+    async (
+      finalAnswers: Record<string, AnswerValue>,
+      withPhone: string | null,
+      otpId: string | null = null,
+      knownOutcome: LoyaltyOutcome | null = null,
+    ) => {
       setStage("submitting");
       setError(null);
       lastPhone.current = withPhone;
+      lastOtp.current = otpId;
       const cleaned: Record<string, AnswerValue> = {};
       for (const [k, v] of Object.entries(finalAnswers)) {
         if (typeof v === "string") {
@@ -139,13 +160,15 @@ export function SurveyRunner({
           startedAt: startedAt.current,
           submittedAt: new Date().toISOString(),
           ...(withPhone ? { phone: withPhone } : {}),
+          ...(otpId ? { loyaltyOtpId: otpId } : {}),
           website: honeypot.current?.value || undefined,
         });
-        setSentPhone(withPhone);
-        setOutcome(result && result.loyalty ? result.loyalty : null);
-        if (withPhone && rememberPhoneKey) {
+        const shownPhone = withPhone ?? (knownOutcome ? normalizePhone(phone) : null);
+        setSentPhone(shownPhone);
+        setOutcome(knownOutcome ?? (result && result.loyalty ? result.loyalty : null));
+        if (shownPhone && rememberPhoneKey) {
           try {
-            localStorage.setItem(rememberPhoneKey, withPhone);
+            localStorage.setItem(rememberPhoneKey, shownPhone);
           } catch {
             /* navegación privada */
           }
@@ -157,8 +180,97 @@ export function SurveyRunner({
         setStage("error");
       }
     },
-    [onSubmit, onDone, survey.id, rememberPhoneKey],
+    [onSubmit, onDone, survey.id, rememberPhoneKey, phone],
   );
+
+  // Cuenta regresiva para "Reenviar código".
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
+  /** Pide el código. Devuelve true si se mandó y hay que escribirlo. */
+  const sendCode = async (normalized: string) => {
+    if (!loyaltyCode) {
+      setFromPoints(true);
+      void submit(answers, normalized);
+      return;
+    }
+    setBusy(true);
+    setPhoneError(null);
+    setCodeError(null);
+    const r = await loyaltyCode.request(normalized);
+    setBusy(false);
+    onActivity?.();
+    switch (r.status) {
+      case "sent":
+        setOtp({ id: r.otpId, masked: r.maskedPhone, phone: normalized });
+        setCode("");
+        setResendIn(r.resendInSec);
+        setPointsStep("code");
+        return;
+      case "not_required":
+        setFromPoints(true);
+        void submit(answers, normalized);
+        return;
+      case "already_today":
+        // No se gasta un mensaje: se envía la encuesta y se avisa que hoy ya sumó.
+        setFromPoints(true);
+        void submit(answers, null, null, { status: "already_today", balance: r.balance });
+        return;
+      case "invalid_phone":
+        setPhoneError("Escribe tu celular a 10 dígitos.");
+        return;
+      case "invalid_number":
+        setPhoneError("Ese número no tiene WhatsApp. Revisa que esté bien escrito.");
+        return;
+      case "rate_limited":
+        setPhoneError(`Pediste muchos códigos. Intenta en ${Math.ceil(r.retryAfterSec / 60)} min o envía sin puntos.`);
+        return;
+      case "offline":
+        setPhoneError("Sin internet no podemos mandarte el código. Puedes enviar sin puntos.");
+        return;
+      default:
+        setPhoneError("No pudimos mandar el código por WhatsApp. Puedes enviar sin puntos.");
+    }
+  };
+
+  const confirmCode = async () => {
+    if (!otp || !loyaltyCode) return;
+    onActivity?.();
+    const clean = code.replace(/\D/g, "");
+    if (clean.length !== 6) {
+      setCodeError("El código tiene 6 números.");
+      return;
+    }
+    setBusy(true);
+    setCodeError(null);
+    const r = await loyaltyCode.verify(otp.id, clean);
+    setBusy(false);
+    switch (r.status) {
+      case "verified":
+        setFromPoints(true);
+        void submit(answers, otp.phone, otp.id);
+        return;
+      case "wrong_code":
+        setCodeError(`Código incorrecto. Te ${r.attemptsLeft === 1 ? "queda 1 intento" : `quedan ${r.attemptsLeft} intentos`}.`);
+        return;
+      case "expired":
+        setCodeError("El código venció. Pide uno nuevo.");
+        setResendIn(0);
+        return;
+      case "too_many_attempts":
+        setCodeError("Demasiados intentos. Pide un código nuevo.");
+        setResendIn(0);
+        return;
+      case "rate_limited":
+        setCodeError("Demasiados intentos. Espera un momento.");
+        return;
+      default:
+        setCodeError("Sin conexión. Intenta de nuevo.");
+    }
+  };
 
   const submitWithPhone = () => {
     onActivity?.();
@@ -168,8 +280,7 @@ export function SurveyRunner({
       return;
     }
     setPhoneError(null);
-    setFromPoints(true);
-    void submit(answers, normalized);
+    void sendCode(normalized);
   };
 
   const submitWithoutPhone = () => {
@@ -202,7 +313,10 @@ export function SurveyRunner({
   const back = () => {
     onActivity?.();
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
-    if (stage === "points") setStage("questions");
+    if (stage === "points" && pointsStep === "code") {
+      setPointsStep("phone");
+      setCodeError(null);
+    } else if (stage === "points") setStage("questions");
     else if (index > 0) setIndex((i) => i - 1);
     else if (showWelcome) setStage("welcome");
   };
@@ -279,7 +393,7 @@ export function SurveyRunner({
           </div>
         ) : null}
 
-        {stage === "points" || (stage === "submitting" && fromPoints) ? (
+        {(stage === "points" || (stage === "submitting" && fromPoints)) && pointsStep === "phone" ? (
           <form
             className="flex w-full max-w-xl flex-col items-center gap-8"
             onSubmit={(e) => {
@@ -313,7 +427,7 @@ export function SurveyRunner({
                 placeholder="55 1234 5678"
                 maxLength={16}
                 value={phone}
-                disabled={stage === "submitting"}
+                disabled={stage === "submitting" || busy}
                 onChange={(e) => {
                   onActivity?.();
                   setPhone(e.target.value);
@@ -329,26 +443,127 @@ export function SurveyRunner({
                 </p>
               ) : (
                 <p id="loyalty-phone-hint" className="mt-2 text-[14px] text-ink-faint">
-                  Solo lo usamos para tus puntos. Máximo una vez al día por sucursal.
+                  {loyaltyCode
+                    ? "Te mandaremos un código por WhatsApp para confirmar que es tuyo."
+                    : "Solo lo usamos para tus puntos."}{" "}
+                  Máximo una vez al día por sucursal.
                 </p>
               )}
             </div>
             <div className="flex flex-col items-center gap-3">
               <button
                 type="submit"
-                disabled={stage === "submitting" || !phone.trim()}
+                disabled={stage === "submitting" || busy || !phone.trim()}
                 className="inline-flex h-14 items-center rounded-full bg-[var(--brand)] px-10 font-display text-xl font-semibold text-[var(--brand-ink)] transition-opacity disabled:opacity-40"
               >
-                {stage === "submitting" ? "Enviando…" : "Sumar puntos y enviar"}
+                {stage === "submitting"
+                  ? "Enviando…"
+                  : busy
+                    ? "Mandando código…"
+                    : loyaltyCode
+                      ? "Continuar"
+                      : "Sumar puntos y enviar"}
               </button>
               <button
                 type="button"
                 onClick={submitWithoutPhone}
-                disabled={stage === "submitting"}
+                disabled={stage === "submitting" || busy}
                 className="inline-flex h-12 items-center rounded-full px-6 text-lg text-ink-soft hover:bg-line-soft disabled:opacity-40"
               >
                 Enviar sin puntos
               </button>
+            </div>
+          </form>
+        ) : null}
+
+        {(stage === "points" || (stage === "submitting" && fromPoints)) && pointsStep === "code" && otp ? (
+          <form
+            className="flex w-full max-w-xl flex-col items-center gap-8"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void confirmCode();
+            }}
+          >
+            <div>
+              <p className="mb-3 text-[15px] text-ink-soft">Confirma tu celular</p>
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                className="font-display text-[clamp(28px,4.4cqi,48px)] font-semibold leading-[1.1] outline-none"
+              >
+                Escribe el código de WhatsApp
+              </h2>
+              <p className="mx-auto mt-4 max-w-md text-lg text-ink-soft">
+                Te lo mandamos al {otp.masked}. Llega en unos segundos.
+              </p>
+            </div>
+            <div className="w-full max-w-xs">
+              <label htmlFor="loyalty-code" className="sr-only">
+                Código de 6 números
+              </label>
+              <input
+                id="loyalty-code"
+                name="code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="000000"
+                maxLength={6}
+                value={code}
+                disabled={stage === "submitting" || busy}
+                onChange={(e) => {
+                  onActivity?.();
+                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  if (codeError) setCodeError(null);
+                }}
+                aria-invalid={!!codeError}
+                aria-describedby={codeError ? "loyalty-code-error" : undefined}
+                className="h-16 w-full rounded-2xl border-2 border-line bg-surface px-5 text-center font-display text-4xl tracking-[0.4em] tabular-nums outline-none focus:border-[var(--brand)]"
+              />
+              {codeError ? (
+                <p id="loyalty-code-error" role="alert" className="mt-2 text-[15px] text-chile">
+                  {codeError}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-col items-center gap-3">
+              <button
+                type="submit"
+                disabled={stage === "submitting" || busy || code.length !== 6}
+                className="inline-flex h-14 items-center rounded-full bg-[var(--brand)] px-10 font-display text-xl font-semibold text-[var(--brand-ink)] transition-opacity disabled:opacity-40"
+              >
+                {stage === "submitting" ? "Enviando…" : busy ? "Revisando…" : "Confirmar y sumar puntos"}
+              </button>
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void sendCode(otp.phone)}
+                  disabled={stage === "submitting" || busy || resendIn > 0}
+                  className="inline-flex h-11 items-center rounded-full px-4 text-base text-ink-soft hover:bg-line-soft disabled:opacity-40"
+                >
+                  {resendIn > 0 ? `Reenviar código (${resendIn})` : "Reenviar código"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onActivity?.();
+                    setPointsStep("phone");
+                    setCodeError(null);
+                  }}
+                  disabled={stage === "submitting" || busy}
+                  className="inline-flex h-11 items-center rounded-full px-4 text-base text-ink-soft hover:bg-line-soft disabled:opacity-40"
+                >
+                  Cambiar número
+                </button>
+                <button
+                  type="button"
+                  onClick={submitWithoutPhone}
+                  disabled={stage === "submitting" || busy}
+                  className="inline-flex h-11 items-center rounded-full px-4 text-base text-ink-soft hover:bg-line-soft disabled:opacity-40"
+                >
+                  Enviar sin puntos
+                </button>
+              </div>
             </div>
           </form>
         ) : null}
@@ -383,7 +598,7 @@ export function SurveyRunner({
             </p>
             <button
               type="button"
-              onClick={() => void submit(answers, lastPhone.current)}
+              onClick={() => void submit(answers, lastPhone.current, lastOtp.current)}
               className="mt-8 inline-flex h-14 items-center rounded-full bg-[var(--brand)] px-10 font-display text-xl font-semibold text-[var(--brand-ink)]"
             >
               Reintentar
@@ -487,6 +702,13 @@ function LoyaltyNote({ outcome, phone, points }: { outcome: LoyaltyOutcome | nul
     );
   }
   if (outcome?.status === "invalid_phone") return null;
+  if (outcome?.status === "unverified") {
+    return (
+      <div className={box}>
+        <p className="text-ink-soft">No pudimos confirmar tu celular, así que esta vez no se sumaron puntos.</p>
+      </div>
+    );
+  }
   // Tablet: se envía en segundo plano (puede no haber internet), así que no sabemos el saldo.
   return (
     <div className={box}>

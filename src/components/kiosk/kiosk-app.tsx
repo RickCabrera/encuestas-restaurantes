@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SurveyRunner } from "@/components/survey/survey-runner";
-import { readableOn, type RunnerSurvey, type SubmitPayload } from "@/components/survey/types";
+import { loyaltyCodeApi, readableOn, type RunnerSurvey, type SubmitPayload } from "@/components/survey/types";
 import { Keypad } from "./keypad";
 import { backgroundRefreshMs, isNightPause } from "./schedule";
 import { hashPin, type KioskConfig, kioskStore } from "./storage";
@@ -365,6 +365,7 @@ export function KioskApp() {
             onSubmit={onSubmit}
             onDone={onDone}
             onActivity={bumpIdle}
+            loyaltyCode={(cycleSurvey.loyaltyPoints ?? 0) > 0 ? loyaltyCodeApi(cycleSurvey.id, kioskStore.getToken()) : undefined}
             className="min-h-full"
             doneNote={
               <button

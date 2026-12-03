@@ -1,0 +1,42 @@
+# Verificación por WhatsApp del programa de puntos
+
+Para que nadie gane ni gaste puntos con el celular de otra persona (por ejemplo, un mesero que vio el número del cliente):
+
+- **Ganar**: al final de la encuesta el comensal escribe su celular, le llega un **código de 6 números por WhatsApp** y lo escribe. Solo así se suman los puntos. Si no lo confirma, la encuesta se guarda sin puntos. Si ya ganó hoy en esa sucursal, no se manda mensaje.
+- **Canjear**: en **Panel → Puntos**, el personal elige el premio y toca **Enviar código por WhatsApp**. El código le llega al cliente, él se lo dicta, y solo con ese código se descuentan los puntos. El código sirve solo para ese premio, esa sucursal y ese celular.
+
+Reglas: el código vence en 10 minutos, se permiten 5 intentos, máximo 3 códigos por celular cada 10 minutos y 10 al día. Los ajustes manuales del administrador no piden código.
+
+Sin WhatsApp configurado todo funciona como antes (sin código). La página **Puntos → Premios y configuración** muestra si la verificación está activa.
+
+## Costo
+
+Meta cobra cada mensaje **entregado**. Tarifa de México para mensajes de autenticación desde el 1 de octubre de 2026: **$0.0085 USD (≈ $0.16 MXN)**. Una encuesta con puntos = 1 mensaje; un canje = 1 mensaje; cada reenvío = 1 mensaje.
+
+## Configuración en Meta (separada de otros productos del portafolio)
+
+El portafolio de Meta Business se comparte con otro producto (Toyaquí). **No se toca nada de ese producto**: Cuéntanos tiene su propia app de Meta, su propia cuenta de WhatsApp Business (WABA), su propio número, token y webhook.
+
+1. **App de Meta nueva** (developers.facebook.com → Mis apps → Crear app → tipo _Empresa_, caso de uso _WhatsApp_), en el portafolio existente.
+2. **WABA nueva** dentro del mismo portafolio, con el número de Cuéntanos (sin WhatsApp instalado, que reciba SMS o llamada para el registro). Nombre visible: _Cuéntanos_.
+3. **Método de pago** asignado a la WABA nueva (sin eso no salen los mensajes).
+4. **Plantilla** `codigo_verificacion`, categoría **Autenticación**, idioma **Español (MEX)** (`es_MX`), con botón **Copiar código**, recomendación de seguridad y vencimiento de 10 minutos.
+5. **Usuario del sistema** nuevo (Configuración del negocio → Usuarios del sistema) con acceso **solo** a la app y la WABA de Cuéntanos; token permanente con permisos `whatsapp_business_messaging` y `whatsapp_business_management`.
+6. **Webhook** de la app: URL `https://cuentanos.com.mx/api/whatsapp/webhook`, token de verificación = `WHATSAPP_VERIFY_TOKEN`, suscrito al campo `messages`.
+
+## Variables en Railway
+
+| Variable                   | De dónde sale                                                               |
+| -------------------------- | --------------------------------------------------------------------------- |
+| `WHATSAPP_TOKEN`           | Token del usuario del sistema                                               |
+| `WHATSAPP_PHONE_NUMBER_ID` | WhatsApp → Configuración de la API → _Identificador del número de teléfono_ |
+| `WHATSAPP_OTP_TEMPLATE`    | `codigo_verificacion`                                                       |
+| `WHATSAPP_OTP_LANG`        | `es_MX`                                                                     |
+| `WHATSAPP_VERIFY_TOKEN`    | Cualquier texto largo aleatorio (el mismo en Meta)                          |
+| `WHATSAPP_APP_SECRET`      | App → Configuración → Básica → _Clave secreta de la app_                    |
+
+En cuanto `WHATSAPP_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID` están puestas, la verificación se activa sola. Para apagarla, se borran.
+
+## Desarrollo
+
+`WHATSAPP_DRY_RUN=1`: no manda mensajes; el código aparece en el log del servidor (`whatsapp.dry_run`).

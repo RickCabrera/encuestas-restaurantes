@@ -1,7 +1,14 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import { adjustPointsAction, type LoyaltyActionState, redeemRewardAction } from "@/app/actions/loyalty";
+import { useActionState, useEffect, useState } from "react";
+import {
+  adjustPointsAction,
+  type LoyaltyActionState,
+  type RedeemCodeState,
+  redeemRewardAction,
+  requestRedeemCodeAction,
+} from "@/app/actions/loyalty";
+import { Button } from "@/components/ui/button";
 import { Field, Notice } from "@/components/ui/primitives";
 import { SubmitButton } from "@/components/ui/submit-button";
 
@@ -31,19 +38,178 @@ function BranchSelect({
   );
 }
 
-export function RedeemForm({
-  phone,
-  balance,
-  rewards,
-  restaurants,
-  defaultRestaurant,
-}: {
+type RedeemProps = {
   phone: string;
   balance: number;
   rewards: { id: string; name: string; pointsCost: number }[];
   restaurants: Branch[];
   defaultRestaurant: string | null;
+};
+
+/**
+ * Canje de premio. Con verificación por WhatsApp (`verify`) va en dos pasos: se manda un código al
+ * WhatsApp del cliente y solo se canjea con ese código. Sin verificación, un paso con confirmación.
+ */
+export function RedeemForm({ verify, ...props }: RedeemProps & { verify: boolean }) {
+  const [round, setRound] = useState(0);
+  const [done, setDone] = useState<string | null>(null);
+  if (!verify) return <DirectRedeemForm {...props} />;
+  return (
+    <div className="space-y-5">
+      {done ? <Notice tone="green">{done}</Notice> : null}
+      <VerifiedRedeemForm
+        key={round}
+        {...props}
+        onRedeemed={(msg) => {
+          setDone(msg);
+          setRound((r) => r + 1);
+        }}
+        onStart={() => setDone(null)}
+        onReset={() => setRound((r) => r + 1)}
+      />
+    </div>
+  );
+}
+
+function RewardSelect({
+  rewards,
+  balance,
+  value,
+  onChange,
+  error,
+}: {
+  rewards: RedeemProps["rewards"];
+  balance: number;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string[];
 }) {
+  const affordable = rewards.filter((r) => r.pointsCost <= balance);
+  return (
+    <Field label="Premio" htmlFor="redeem-reward" error={error}>
+      <select
+        id="redeem-reward"
+        name="rewardId"
+        className="input"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        required
+      >
+        {affordable.length === 0 ? <option value="">Ningún premio le alcanza todavía</option> : null}
+        {rewards.map((r) => (
+          <option key={r.id} value={r.id} disabled={r.pointsCost > balance}>
+            {r.name} · {r.pointsCost.toLocaleString("es-MX")} pts
+            {r.pointsCost > balance ? " (no le alcanza)" : ""}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+function VerifiedRedeemForm({
+  phone,
+  balance,
+  rewards,
+  restaurants,
+  defaultRestaurant,
+  onRedeemed,
+  onStart,
+  onReset,
+}: RedeemProps & { onRedeemed: (message: string) => void; onStart: () => void; onReset: () => void }) {
+  const [codeState, requestAction] = useActionState(requestRedeemCodeAction, {} as RedeemCodeState);
+  const [redeemState, redeemAction] = useActionState(redeemRewardAction, {} as LoyaltyActionState);
+  const affordable = rewards.filter((r) => r.pointsCost <= balance);
+  const [rewardId, setRewardId] = useState(affordable[0]?.id ?? "");
+  const [branchId, setBranchId] = useState(defaultRestaurant ?? restaurants[0]?.id ?? "");
+  const chosen = rewards.find((r) => r.id === rewardId);
+
+  useEffect(() => {
+    if (redeemState.ok && redeemState.message) onRedeemed(redeemState.message);
+  }, [redeemState, onRedeemed]);
+
+  const sent = codeState.sent;
+  if (!sent) {
+    return (
+      <form action={requestAction} className="space-y-5" onSubmit={onStart}>
+        {codeState.error ? <Notice tone="red">{codeState.error}</Notice> : null}
+        <input type="hidden" name="phone" value={phone} />
+        <RewardSelect rewards={rewards} balance={balance} value={rewardId} onChange={setRewardId} />
+        <Field label="Sucursal" htmlFor="redeem-branch">
+          <select
+            id="redeem-branch"
+            name="restaurantId"
+            className="input"
+            value={branchId}
+            onChange={(e) => setBranchId(e.target.value)}
+            required
+          >
+            {restaurants.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <p className="text-[13px] text-ink-soft">
+          Le llega un código por WhatsApp al cliente. Pídeselo: solo con ese código se descuentan los puntos.
+        </p>
+        <div className="flex justify-end">
+          <SubmitButton pendingText="Mandando código…" disabled={!chosen || chosen.pointsCost > balance}>
+            Enviar código por WhatsApp
+          </SubmitButton>
+        </div>
+      </form>
+    );
+  }
+
+  const reward = rewards.find((r) => r.id === sent.rewardId);
+  const branch = restaurants.find((r) => r.id === sent.restaurantId);
+  return (
+    <div className="space-y-4">
+      <Notice tone="amber">Le mandamos un código al WhatsApp {sent.maskedPhone}. Pídele al cliente que te lo diga.</Notice>
+      <p className="text-sm">
+        <span className="font-medium">{reward?.name}</span> · {reward?.pointsCost.toLocaleString("es-MX")} pts · {branch?.name}
+      </p>
+      <form action={redeemAction} className="space-y-4">
+        {redeemState.error ? <Notice tone="red">{redeemState.error}</Notice> : null}
+        <input type="hidden" name="phone" value={phone} />
+        <input type="hidden" name="rewardId" value={sent.rewardId} />
+        <input type="hidden" name="restaurantId" value={sent.restaurantId} />
+        <input type="hidden" name="otpId" value={sent.otpId} />
+        <Field label="Código del cliente" htmlFor="redeem-code">
+          <input
+            id="redeem-code"
+            name="code"
+            inputMode="numeric"
+            autoComplete="off"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            placeholder="000000"
+            className="input w-40 text-center text-lg tracking-[0.3em] tabular-nums"
+            required
+          />
+        </Field>
+        <div className="flex justify-end">
+          <SubmitButton pendingText="Canjeando…">Canjear</SubmitButton>
+        </div>
+      </form>
+      <form action={requestAction} className="flex flex-wrap justify-end gap-2 border-t border-line-soft pt-3">
+        <input type="hidden" name="phone" value={phone} />
+        <input type="hidden" name="rewardId" value={sent.rewardId} />
+        <input type="hidden" name="restaurantId" value={sent.restaurantId} />
+        <Button variant="ghost" size="sm" onClick={onReset}>
+          Cambiar premio
+        </Button>
+        <SubmitButton variant="ghost" size="sm" pendingText="Mandando…">
+          Reenviar código
+        </SubmitButton>
+      </form>
+    </div>
+  );
+}
+
+function DirectRedeemForm({ phone, balance, rewards, restaurants, defaultRestaurant }: RedeemProps) {
   const [state, action] = useActionState(redeemRewardAction, {} as LoyaltyActionState);
   const affordable = rewards.filter((r) => r.pointsCost <= balance);
   const [rewardId, setRewardId] = useState(affordable[0]?.id ?? "");

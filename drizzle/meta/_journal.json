@@ -71,6 +71,13 @@
       "when": 1795797627723,
       "tag": "0009_loyalty_points",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796193479286,
+      "tag": "0010_loyalty_whatsapp_otp",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ import { requireAdmin, requireClientUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
 import { logger } from "@/lib/logger";
 import { adjustPoints, LoyaltyError, MAX_POINTS_PER_SURVEY, redeemReward } from "@/lib/loyalty";
+import { requestRedeemCode } from "@/lib/loyalty-otp";
 
 export type LoyaltyActionState = ActionState & { balance?: number };
 
@@ -17,7 +18,48 @@ const redeemSchema = z.object({
   phone: z.string().trim().min(1),
   restaurantId: z.string().refine(isUuid, "Elige una sucursal"),
   rewardId: z.string().refine(isUuid, "Elige un premio"),
+  otpId: z.string().refine(isUuid).optional(),
+  code: z.string().trim().max(10).optional(),
 });
+
+export type RedeemCodeState = {
+  error?: string;
+  /** Código mandado al WhatsApp del cliente para este premio y sucursal. */
+  sent?: { otpId: string; maskedPhone: string; rewardId: string; restaurantId: string; at: number };
+};
+
+/** Paso 1 del canje: manda el código al WhatsApp del cliente. */
+export async function requestRedeemCodeAction(_prev: RedeemCodeState, fd: FormData): Promise<RedeemCodeState> {
+  const user = await requireClientUser();
+  const parsed = redeemSchema.pick({ phone: true, restaurantId: true, rewardId: true }).safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return { error: "Elige el premio y la sucursal" };
+  try {
+    const r = await requestRedeemCode(user, parsed.data);
+    switch (r.status) {
+      case "sent":
+        return {
+          sent: {
+            otpId: r.otpId,
+            maskedPhone: r.maskedPhone,
+            rewardId: parsed.data.rewardId,
+            restaurantId: parsed.data.restaurantId,
+            at: Date.now(),
+          },
+        };
+      case "invalid_number":
+        return { error: "Ese número no tiene WhatsApp." };
+      case "rate_limited":
+        return { error: `Se pidieron muchos códigos. Intenta en ${Math.ceil(r.retryAfterSec / 60)} min.` };
+      case "not_required":
+        return { error: "La verificación por WhatsApp no está activa." };
+      default:
+        return { error: "No se pudo mandar el código por WhatsApp. Intenta de nuevo." };
+    }
+  } catch (e) {
+    if (e instanceof LoyaltyError) return { error: e.message };
+    throw e;
+  }
+}
 
 /** Canje de un premio. Lo pueden hacer administradores y gerentes (en sus sucursales). */
 export async function redeemRewardAction(_prev: LoyaltyActionState, fd: FormData): Promise<LoyaltyActionState> {
