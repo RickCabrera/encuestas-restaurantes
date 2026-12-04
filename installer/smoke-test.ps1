@@ -246,6 +246,36 @@ try {
   Check ([int](Invoke-Sql 'select count(*) from signup_invites') -ge [int]$invites) 'Las invitaciones anteriores siguen'
   Check (@(Get-ChildItem (Join-Path $Data 'backups') -Filter 'antes-de-actualizar-*.dump').Count -eq 1) 'Respaldo de seguridad antes de actualizar'
 
+  Section '4b. Actualizador automatico (tarea programada de madrugada)'
+  $tareaUpd = Get-ScheduledTask -TaskName "$Nombre - Actualizaci$([char]0x00F3)n"
+  Check ($tareaUpd.Triggers[0].CimClass.CimClassName -eq 'MSFT_TaskDailyTrigger') 'Tarea programada diaria de actualizacion'
+  Check ($tareaUpd.Principal.UserId -eq 'SYSTEM') 'La tarea de actualizacion corre como SYSTEM'
+  $feed = Join-Path $Logs 'feed'
+  New-Item -ItemType Directory -Force -Path $feed | Out-Null
+  $nombreSetup = "Cuentanos-Setup-$Version.exe"
+  Copy-Item $Setup (Join-Path $feed $nombreSetup) -Force
+  $shaSetup = (Get-FileHash $Setup -Algorithm SHA256).Hash
+  $manifiesto = Join-Path $feed 'version.json'
+  $actualizador = Join-Path $App 'tools\actualizador.ps1'
+  $bitacoraUpd = Join-Path $Data 'logs\actualizador.log'
+  function Invoke-Actualizador([string]$Ver, [string]$Sha) {
+    [ordered]@{ version = $Ver; archivo = $nombreSetup; sha256 = $Sha } | ConvertTo-Json | Set-Content -Path $manifiesto -Encoding ASCII
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $actualizador -Manifiesto $manifiesto
+    return $LASTEXITCODE
+  }
+  Check ((Invoke-Actualizador $Version $shaSetup) -eq 0) 'Misma version publicada: el actualizador termina bien'
+  Check ((Get-Content $bitacoraUpd -Raw) -match 'Al d') 'Misma version: no instala nada'
+  Check ((Invoke-Actualizador '99.0.0' ('0' * 64)) -eq 1) 'SHA-256 incorrecto: el actualizador se niega'
+  Check ((Get-Content $bitacoraUpd -Raw) -match 'no coincide') 'SHA-256 incorrecto: queda en la bitacora'
+  Check ((Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/api/health').StatusCode -eq 200) 'Con SHA-256 incorrecto la app sigue arriba'
+  Check ((Invoke-Actualizador '99.0.0' $shaSetup) -eq 0) 'Version nueva: el actualizador instala en silencio'
+  Check-Running $true
+  Check ((Invoke-Sql 'select nota from zz_prueba_humo') -eq 'sigo aqui') 'La actualizacion automatica conserva los datos'
+  $estadoUpd = Get-Content (Join-Path $Data 'actualizador-estado.json') -Raw | ConvertFrom-Json
+  Check ($estadoUpd.resultado -eq 'ok' -and $estadoUpd.version -eq '99.0.0') 'El actualizador guarda su estado'
+  Check (-not (Test-Path (Join-Path $Data "actualizaciones\$nombreSetup"))) 'El instalador descargado se borra'
+  Check (@(Get-ChildItem (Join-Path $Data 'backups') -Filter 'antes-de-actualizar-*.dump').Count -ge 2) 'Respaldo antes de la actualizacion automatica'
+
   Section '5. Restaurar un respaldo (los comandos de docs/INSTALAR-PC.md)'
   $dump = Get-ChildItem (Join-Path $Data 'backups') -Filter 'antes-de-actualizar-*.dump' | Select-Object -First 1
   Invoke-Sql 'drop table zz_prueba_humo' | Out-Null
@@ -269,6 +299,7 @@ try {
   Check (-not (Get-Service -Name 'SobremesaEncuestasApp', 'SobremesaEncuestasDB' -ErrorAction SilentlyContinue)) 'Servicios eliminados'
   Check (-not (Get-NetFirewallRule -Name 'SobremesaEncuestas-HTTP' -ErrorAction SilentlyContinue)) 'Regla de firewall eliminada'
   Check (-not (Get-ScheduledTask -TaskName "$Nombre - Respaldo diario" -ErrorAction SilentlyContinue)) 'Tarea de respaldo eliminada'
+  Check (-not (Get-ScheduledTask -TaskName "$Nombre - Actualizaci$([char]0x00F3)n" -ErrorAction SilentlyContinue)) 'Tarea de actualizacion eliminada'
   Check (-not (Test-Path (Join-Path $Data 'energia-anterior.json'))) 'Suspension restaurada'
   Check ((Test-Path (Join-Path $Data 'pgdata\PG_VERSION')) -and (Test-Path (Join-Path $Data '.env'))) 'Los datos se conservaron'
   Check (-not (Test-Path (Join-Path $env:PUBLIC "Desktop/$Nombre.lnk"))) 'Acceso directo del Escritorio eliminado'

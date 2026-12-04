@@ -1,6 +1,8 @@
 name: Instalador PC
 
 # Arma el Setup.exe de Windows (installer/), lo prueba en el runner y lo deja como artifact.
+# Desde main además lo publica en el release público "pc-latest" con su version.json: de ahí
+# lo toman las PC instaladas para actualizarse solas de madrugada (installer/scripts/actualizador.ps1).
 # Instrucciones: docs/INSTALAR-PC.md
 on:
   # "Run workflow" solo aparece cuando este archivo ya está en la rama por defecto. Mientras
@@ -31,6 +33,9 @@ permissions:
 jobs:
   setup:
     runs-on: windows-latest
+    # Publicar el release pc-latest (solo desde main).
+    permissions:
+      contents: write
     timeout-minutes: 45
     defaults:
       run:
@@ -79,6 +84,44 @@ jobs:
           path: installer/build/out/
           if-no-files-found: error
           retention-days: 90
+
+      # Actualización automática: solo desde main. Los tags pc-v* NO se publican aquí: su versión
+      # (p. ej. 1.2.0) quedaría por encima de las de main (1.0.<corrida>) y las PC dejarían de
+      # actualizarse con las siguientes.
+      - name: Preparar publicación (version.json)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          $setup = Get-ChildItem installer\build\out\*.exe | Select-Object -First 1
+          $sha = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash
+          New-Item -ItemType Directory -Force -Path installer\build\publicar | Out-Null
+          Copy-Item $setup.FullName installer\build\publicar\
+          [ordered]@{ version = $env:VERSION; archivo = $setup.Name; sha256 = $sha; commit = $env:GITHUB_SHA } | ConvertTo-Json | Set-Content installer\build\publicar\version.json -Encoding ASCII
+          Get-Content installer\build\publicar\version.json
+
+      - name: Publicar en el release pc-latest
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pc-latest
+          name: Instalador PC más reciente
+          make_latest: false
+          body: |
+            Instalador de Cuéntanos para PC, compilado desde main y probado en una máquina limpia.
+            Las PC ya instaladas lo toman solas de madrugada (ver docs/INSTALAR-PC.md, "Actualización automática").
+            Para instalar en una PC nueva: descarga el Cuentanos-Setup-*.exe de abajo.
+          files: |
+            installer/build/publicar/*
+
+      - name: Quitar instaladores anteriores del release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $actual = (Get-Content installer\build\publicar\version.json -Raw | ConvertFrom-Json).archivo
+          $nombres = gh release view pc-latest --repo $env:GITHUB_REPOSITORY --json assets --jq '.assets[].name'
+          foreach ($n in $nombres) {
+            if ($n -like 'Cuentanos-Setup-*.exe' -and $n -ne $actual) { gh release delete-asset pc-latest $n --repo $env:GITHUB_REPOSITORY --yes }
+          }
 
       - name: Bitácoras de la prueba
         if: failure()

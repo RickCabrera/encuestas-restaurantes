@@ -31,6 +31,7 @@ $DbService = 'SobremesaEncuestasDB'
 $AppService = 'SobremesaEncuestasApp'
 $FirewallRule = 'SobremesaEncuestas-HTTP'
 $BackupTask = 'Cuéntanos - Respaldo diario'
+$UpdateTask = 'Cuéntanos - Actualización'
 
 $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)

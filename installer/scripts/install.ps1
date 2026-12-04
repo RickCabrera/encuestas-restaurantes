@@ -219,6 +219,20 @@ function Register-BackupTask {
   Register-ScheduledTask -TaskName $BackupTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 }
 
+# Actualización automática (actualizador.ps1): de madrugada, entre las 3:00 y las 4:30 (al azar,
+# para que no bajen todas las PC al mismo tiempo), antes del respaldo de las 5:00. Si la PC estaba
+# apagada a esa hora, corre al encender. Para desactivarla en una PC: no-actualizar.flag en $DataDir.
+function Register-UpdateTask {
+  # Si esta instalación la lanzó la misma tarea (actualizador.ps1), no se toca mientras corre.
+  $actual = Get-ScheduledTask -TaskName $UpdateTask -ErrorAction SilentlyContinue
+  if ($actual -and $actual.State -eq 'Running') { return }
+  $action = New-ScheduledTaskAction -Execute $PowerShellExe -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'actualizador.ps1')`""
+  $trigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.AddHours(3)) -RandomDelay (New-TimeSpan -Minutes 90)
+  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+  $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+  Register-ScheduledTask -TaskName $UpdateTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+}
+
 try {
   if (-not (Test-Admin)) { throw 'La instalación necesita permisos de administrador.' }
   if (-not $Version) { $Version = Get-InstalledVersion }
@@ -277,6 +291,7 @@ try {
 
   Register-Firewall
   Register-BackupTask
+  Register-UpdateTask
   Disable-AcSleep
 
   # Ya no hay enlace de alta: las cadenas vienen de la nube y se entra con la cuenta del negocio.

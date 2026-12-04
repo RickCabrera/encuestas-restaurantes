@@ -137,6 +137,18 @@ Lo que hay que hacer a mano:
 
 Tablets con una app anterior a la 1.1: mantén presionadas las dos esquinas superiores 5 segundos, escribe el PIN, toca **Cambiar servidor**, escribe la dirección nueva y vuelve a vincular la tablet (**Tablets → Agregar tablet**). Las respuestas que tenía pendientes se quedan ligadas a la dirección anterior. Conviene actualizar la app ([TABLET-APK.md](TABLET-APK.md#actualizar)).
 
+## Actualización automática
+
+Desde la versión que trae el actualizador, **cada PC se actualiza sola de madrugada**; solo hay que instalar a mano esa primera vez.
+
+- La tarea programada **Cuéntanos - Actualización** corre como SYSTEM todos los días entre las 3:00 y las 4:30 (la hora exacta es al azar, para que no bajen todas las PC a la vez), antes del respaldo de las 5:00. Si la PC estaba apagada a esa hora, corre al encenderla.
+- Lee `version.json` del release público [`pc-latest`](https://github.com/RickCabrera/encuestas-restaurantes/releases/tag/pc-latest). Lo publica el workflow **Instalador PC** solo desde `main` y solo si la prueba de humo pasó.
+- Si hay una versión más nueva, descarga el `Setup.exe`, comprueba su SHA-256 y lo instala en silencio: es la misma actualización de abajo (respaldo `antes-de-actualizar`, migraciones pendientes, arranque). El sistema se detiene uno o dos minutos.
+- Si una versión falla dos veces en una PC, no la vuelve a intentar: espera a la siguiente. Si el Setup falla, intenta dejar arriba los servicios.
+- Bitácora: `C:\ProgramData\SobremesaEncuestas\logs\actualizador.log` (y `setup-<versión>.log`). Estado: `actualizador-estado.json`.
+- **Desactivarla en una PC:** crea el archivo vacío `C:\ProgramData\SobremesaEncuestas\no-actualizar.flag`. Para buscar actualización en ese momento: Programador de tareas → *Cuéntanos - Actualización* → Ejecutar.
+- Los tags `pc-v*` no se publican en `pc-latest`: su versión quedaría por encima de las de `main` y las PC dejarían de actualizarse.
+
 ## Actualizar a una versión nueva
 
 Descarga el `Setup.exe` nuevo y ábrelo en la misma PC, encima de la instalación existente. No desinstales antes.
