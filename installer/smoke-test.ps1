@@ -260,8 +260,9 @@ try {
   $bitacoraUpd = Join-Path $Data 'logs\actualizador.log'
   function Invoke-Actualizador([string]$Ver, [string]$Sha) {
     [ordered]@{ version = $Ver; archivo = $nombreSetup; sha256 = $Sha } | ConvertTo-Json | Set-Content -Path $manifiesto -Encoding ASCII
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $actualizador -Manifiesto $manifiesto
-    return $LASTEXITCODE
+    # Lo que imprime va a la consola: la funcion solo devuelve el codigo de salida.
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $actualizador -Manifiesto $manifiesto | Out-Host
+    return [int]$LASTEXITCODE
   }
   Check ((Invoke-Actualizador $Version $shaSetup) -eq 0) 'Misma version publicada: el actualizador termina bien'
   Check ((Get-Content $bitacoraUpd -Raw) -match 'Al d') 'Misma version: no instala nada'
