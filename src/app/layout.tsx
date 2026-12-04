@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/bricolage-grotesque";
 import "@fontsource-variable/public-sans";
 import "./globals.css";
+// Adornos navideños (solo en temporada; una capa encima, no toca la app).
+import { Navidad } from "@/components/navidad/Navidad";
 
 export const metadata: Metadata = {
   title: { default: "Cuéntanos · Encuestas de experiencia", template: "%s · Cuéntanos" },
@@ -21,7 +23,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         {/* eslint-disable-next-line @next/next/no-css-tags -- hoja dinámica, no un archivo del build */}
         <link rel="stylesheet" href="/theme.css" precedence="default" />
       </head>
-      <body className="min-h-dvh">{children}</body>
+      <body className="min-h-dvh">
+        {children}
+        <Navidad />
+      </body>
     </html>
   );
 }
