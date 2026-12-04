@@ -248,7 +248,10 @@ try {
 
   Section '4b. Actualizador automatico (tarea programada de madrugada)'
   $tareaUpd = Get-ScheduledTask -TaskName "$Nombre - Actualizaci$([char]0x00F3)n"
-  Check ($tareaUpd.Triggers[0].CimClass.CimClassName -eq 'MSFT_TaskDailyTrigger') 'Tarea programada diaria de actualizacion'
+  $clases = @($tareaUpd.Triggers | ForEach-Object { $_.CimClass.CimClassName })
+  Check ($clases -contains 'MSFT_TaskDailyTrigger') 'Tarea de actualizacion: diaria de madrugada'
+  Check ($clases -contains 'MSFT_TaskBootTrigger') 'Tarea de actualizacion: al encender la PC'
+  Check (-not $tareaUpd.Settings.StartWhenAvailable) 'Una madrugada perdida no corre a media manana'
   Check ($tareaUpd.Principal.UserId -eq 'SYSTEM') 'La tarea de actualizacion corre como SYSTEM'
   $feed = Join-Path $Logs 'feed'
   New-Item -ItemType Directory -Force -Path $feed | Out-Null
@@ -261,7 +264,7 @@ try {
   function Invoke-Actualizador([string]$Ver, [string]$Sha) {
     [ordered]@{ version = $Ver; archivo = $nombreSetup; sha256 = $Sha } | ConvertTo-Json | Set-Content -Path $manifiesto -Encoding ASCII
     # Lo que imprime va a la consola: la funcion solo devuelve el codigo de salida.
-    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $actualizador -Manifiesto $manifiesto | Out-Host
+    & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $actualizador -Manifiesto $manifiesto -Forzar | Out-Host
     return [int]$LASTEXITCODE
   }
   Check ((Invoke-Actualizador $Version $shaSetup) -eq 0) 'Misma version publicada: el actualizador termina bien'

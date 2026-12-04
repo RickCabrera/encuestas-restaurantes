@@ -220,17 +220,22 @@ function Register-BackupTask {
 }
 
 # Actualización automática (actualizador.ps1): de madrugada, entre las 3:00 y las 4:30 (al azar,
-# para que no bajen todas las PC al mismo tiempo), antes del respaldo de las 5:00. Si la PC estaba
-# apagada a esa hora, corre al encender. Para desactivarla en una PC: no-actualizar.flag en $DataDir.
+# para que no bajen todas las PC al mismo tiempo), antes del respaldo de las 5:00, y al encender la
+# PC (si estuvo apagada en la noche): el actualizador solo instala en esos dos momentos, nunca en
+# horario de servicio. Para desactivarla en una PC: no-actualizar.flag en $DataDir.
 function Register-UpdateTask {
   # Si esta instalación la lanzó la misma tarea (actualizador.ps1), no se toca mientras corre.
   $actual = Get-ScheduledTask -TaskName $UpdateTask -ErrorAction SilentlyContinue
   if ($actual -and $actual.State -eq 'Running') { return }
   $action = New-ScheduledTaskAction -Execute $PowerShellExe -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'actualizador.ps1')`""
-  $trigger = New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.AddHours(3)) -RandomDelay (New-TimeSpan -Minutes 90)
-  $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+  $triggers = @(
+    (New-ScheduledTaskTrigger -Daily -At ([datetime]::Today.AddHours(3)) -RandomDelay (New-TimeSpan -Minutes 90)),
+    (New-ScheduledTaskTrigger -AtStartup)
+  )
+  # Sin StartWhenAvailable: una madrugada perdida no debe correr a media mañana (la cubre el encendido).
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
   $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-  Register-ScheduledTask -TaskName $UpdateTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+  Register-ScheduledTask -TaskName $UpdateTask -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Force | Out-Null
 }
 
 try {

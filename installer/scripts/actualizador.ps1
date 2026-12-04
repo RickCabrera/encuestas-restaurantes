@@ -1,6 +1,11 @@
 # Actualizador automático de la versión instalada en PC (docs/INSTALAR-PC.md, "Actualización
-# automática"). Lo corre la tarea programada "Cuéntanos - Actualización" como SYSTEM, de madrugada
-# (y al encender la PC si a esa hora estaba apagada).
+# automática"). Lo corre la tarea programada "Cuéntanos - Actualización" como SYSTEM.
+#
+# Cuándo instala (para no detener el sistema en horario de servicio):
+#   - de madrugada, entre las 2:00 y las 6:00;
+#   - al encender la PC, solo en sus primeros 10 minutos (todavía nadie la está usando);
+#   - a cualquier otra hora NO instala: lo deja para la siguiente madrugada o el siguiente encendido.
+#   Con -Forzar instala a cualquier hora (para correrlo a mano y para la prueba de humo).
 #
 # Qué hace:
 #   1. Lee version.json del release público "pc-latest" de GitHub (lo publica el workflow
@@ -16,7 +21,9 @@ param(
   # Para pruebas: otra dirección (o un archivo local) de version.json.
   [string]$Manifiesto = 'https://github.com/RickCabrera/encuestas-restaurantes/releases/download/pc-latest/version.json',
   # Para pruebas: dónde están los Setup.exe (por omisión, junto a version.json).
-  [string]$Origen = ''
+  [string]$Origen = '',
+  # Instalar a cualquier hora (a mano o en la prueba de humo).
+  [switch]$Forzar
 )
 
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -80,9 +87,28 @@ try {
   # Windows PowerShell 5.1 no usa TLS 1.2 por omisión y GitHub lo exige.
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
+  # ¿Es buen momento? Si no, no se descarga nada.
+  $hora = (Get-Date).Hour
+  $minutosEncendida = ((Get-Date) - (Get-CimInstance -ClassName Win32_OperatingSystem).LastBootUpTime).TotalMinutes
+  $madrugada = $hora -ge 2 -and $hora -lt 6
+  $recienEncendida = $minutosEncendida -lt 10
+  if (-not ($Forzar -or $madrugada -or $recienEncendida)) {
+    Log ("Fuera de horario ({0:HH:mm}, PC encendida hace {1:N0} min): se revisa en la madrugada o al próximo encendido." -f (Get-Date), $minutosEncendida)
+    exit 0
+  }
+
   $instalada = Get-InstalledVersion
   $vInstalada = Convertir-Version $instalada
-  $info = (Obtener $Manifiesto) | ConvertFrom-Json
+  # Recién encendida, la red puede tardar en estar lista: se reintenta un par de minutos.
+  $info = $null
+  for ($intento = 1; -not $info; $intento++) {
+    try {
+      $info = (Obtener $Manifiesto) | ConvertFrom-Json
+    } catch {
+      if ($intento -ge 6 -or -not $recienEncendida) { throw }
+      Start-Sleep -Seconds 20
+    }
+  }
   $vNueva = Convertir-Version ([string]$info.version)
   if (-not $vNueva) { throw "version.json no trae una versión válida: '$($info.version)'." }
   if ($vInstalada -and $vNueva -le $vInstalada) { Log "Al día: instalada $instalada, publicada $($info.version)."; exit 0 }

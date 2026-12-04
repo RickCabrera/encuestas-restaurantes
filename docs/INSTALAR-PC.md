@@ -141,12 +141,13 @@ Tablets con una app anterior a la 1.1: mantén presionadas las dos esquinas supe
 
 Desde la versión que trae el actualizador, **cada PC se actualiza sola de madrugada**; solo hay que instalar a mano esa primera vez.
 
-- La tarea programada **Cuéntanos - Actualización** corre como SYSTEM todos los días entre las 3:00 y las 4:30 (la hora exacta es al azar, para que no bajen todas las PC a la vez), antes del respaldo de las 5:00. Si la PC estaba apagada a esa hora, corre al encenderla.
+- La tarea programada **Cuéntanos - Actualización** corre como SYSTEM todos los días entre las 3:00 y las 4:30 (la hora exacta es al azar, para que no bajen todas las PC a la vez), antes del respaldo de las 5:00, y también al encender la PC.
+- **Nunca instala en horario de servicio:** solo de madrugada (2:00 a 6:00) o en los primeros 10 minutos después de encender la PC, cuando todavía nadie la usa. A cualquier otra hora no descarga nada y lo deja para la siguiente madrugada o el siguiente encendido. Así una PC que se apaga en la noche se actualiza al prenderla, mientras arranca, y no a media mañana.
 - Lee `version.json` del release público [`pc-latest`](https://github.com/RickCabrera/encuestas-restaurantes/releases/tag/pc-latest). Lo publica el workflow **Instalador PC** solo desde `main` y solo si la prueba de humo pasó.
 - Si hay una versión más nueva, descarga el `Setup.exe`, comprueba su SHA-256 y lo instala en silencio: es la misma actualización de abajo (respaldo `antes-de-actualizar`, migraciones pendientes, arranque). El sistema se detiene uno o dos minutos.
 - Si una versión falla dos veces en una PC, no la vuelve a intentar: espera a la siguiente. Si el Setup falla, intenta dejar arriba los servicios.
 - Bitácora: `C:\ProgramData\SobremesaEncuestas\logs\actualizador.log` (y `setup-<versión>.log`). Estado: `actualizador-estado.json`.
-- **Desactivarla en una PC:** crea el archivo vacío `C:\ProgramData\SobremesaEncuestas\no-actualizar.flag`. Para buscar actualización en ese momento: Programador de tareas → *Cuéntanos - Actualización* → Ejecutar.
+- **Desactivarla en una PC:** crea el archivo vacío `C:\ProgramData\SobremesaEncuestas\no-actualizar.flag`. Para actualizar en ese momento, a cualquier hora (como administrador): `powershell -ExecutionPolicy Bypass -File "C:\Program Files\Cuentanos\tools\actualizador.ps1" -Forzar`.
 - Los tags `pc-v*` no se publican en `pc-latest`: su versión quedaría por encima de las de `main` y las PC dejarían de actualizarse.
 
 ## Actualizar a una versión nueva
