@@ -92,11 +92,9 @@ La segunda hace los dos gestos (menú del personal y menú de la app) con la pan
 
    Con cable y `adb`: `adb install cuentanos-tablet-1.1.0-37.apk`
 
-2. Abre **Cuéntanos Tablet**. La primera vez pide la **Dirección del servidor**:
-   - En internet: `https://encuestas.sitirt.mx`
-   - En la red local: `http://192.168.1.50:3000`
+2. Abre **Cuéntanos Tablet**. Ya viene configurada con `https://cuentanos.com.mx` y abre directo la pantalla para vincularla: no hay que escribir ninguna dirección.
 
-   Toca **Guardar y conectar**. La app comprueba que la dirección responda (`/api/health`) antes de guardarla; si no responde, dice por qué y no guarda nada. Si escribes la dirección sin `https://` o `http://`, prueba primero la versión segura.
+   Solo si el restaurante usa la **versión instalada en PC** (red local): mantén las dos esquinas superiores 5 segundos, elige **Cambiar servidor** y escribe la dirección de la PC, por ejemplo `http://192.168.1.50:3000`. Toca **Guardar y conectar**. La app comprueba que la dirección responda (`/api/health`) antes de guardarla; si no responde, dice por qué y no guarda nada. Si escribes la dirección sin `https://` o `http://`, prueba primero la versión segura.
 
 3. La primera vez Android muestra el aviso "Viendo en pantalla completa". Toca **Entendido**; no vuelve a salir.
 
@@ -107,6 +105,8 @@ La segunda hace los dos gestos (menú del personal y menú de la app) con la pan
 ### Actualizar
 
 Instala el APK nuevo encima del anterior. Se conservan el servidor, la vinculación y las respuestas pendientes de enviar.
+
+Las tablets que tenían guardado el dominio anterior (`encuestas.sitirt.mx`) se pasan solas a `https://cuentanos.com.mx` al abrir la versión 1.2.0 o posterior, sin desvincularse ni perder respuestas pendientes.
 
 ## 4. Uso diario
 

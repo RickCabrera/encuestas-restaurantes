@@ -108,6 +108,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Recién instalada abre directo el servidor de fábrica; con un dominio retirado se muda sola.
+        ServerConfig.applyDefaults(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
         root = findViewById(R.id.root)

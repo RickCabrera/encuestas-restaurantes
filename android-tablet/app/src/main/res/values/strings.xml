@@ -4,8 +4,8 @@
     <string name="version_label">Versión %1$s (%2$d)</string>
 
     <string name="setup_title">Dirección del servidor</string>
-    <string name="setup_help">Escribe la dirección del sistema de encuestas. Por ejemplo https://encuestas.sitirt.mx o http://192.168.1.50:3000</string>
-    <string name="setup_hint" translatable="false">https://encuestas.sitirt.mx</string>
+    <string name="setup_help">Escribe la dirección del sistema de encuestas. Por ejemplo https://cuentanos.com.mx o http://192.168.1.50:3000</string>
+    <string name="setup_hint" translatable="false">https://cuentanos.com.mx</string>
     <string name="setup_save">Guardar y conectar</string>
     <string name="setup_cancel">Cancelar</string>
     <string name="setup_checking">Comprobando %1$s…</string>
