@@ -7,6 +7,12 @@ plugins {
 // Sin ellas (compilación local) sale un APK release sin firmar; para probar usa assembleDebug.
 val keystoreFile: String? = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
 
+// Servidor con el que arranca la app recién instalada (sin escribir nada) y al que se mudan solas
+// las tablets que tenían guardado un dominio anterior. Se puede cambiar al compilar.
+val defaultServer: String = System.getenv("TABLET_SERVER_URL")?.takeIf { it.isNotBlank() } ?: "https://cuentanos.com.mx"
+// Dominios que ya no existen y que son el mismo servidor que defaultServer.
+val retiredHosts = listOf("encuestas.sitirt.mx")
+
 android {
     namespace = "mx.sitirt.encuestas.tablet"
     compileSdk = 35
@@ -16,8 +22,10 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "DEFAULT_SERVER", "\"$defaultServer\"")
+        buildConfigField("String", "RETIRED_HOSTS", "\"${retiredHosts.joinToString(",")}\"")
     }
 
     signingConfigs {

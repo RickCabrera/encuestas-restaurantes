@@ -22,7 +22,7 @@ object ServerConfig {
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Dirección base sin diagonal final, p. ej. `https://encuestas.sitirt.mx`. */
+    /** Dirección base sin diagonal final, p. ej. `https://cuentanos.com.mx`. */
     fun server(context: Context): String? = prefs(context).getString(KEY_SERVER, null)
 
     /** Identificador de la instalación del servidor (de `/api/health`); null si no se conoce. */
@@ -92,6 +92,34 @@ object ServerConfig {
         if (pin == null) e.remove(KEY_PIN_RESTAURANT).remove(KEY_PIN_HASH)
         else e.putString(KEY_PIN_RESTAURANT, pin.restaurantId).putString(KEY_PIN_HASH, pin.hash)
         e.apply()
+    }
+
+    /**
+     * Al abrir la app: si no hay servidor, se usa el de fábrica ([BuildConfig.DEFAULT_SERVER]) para
+     * que la tablet recién instalada abra directo, sin pedir dirección. Si tenía guardado un dominio
+     * que ya no existe, se muda sola al actual conservando vinculación, PIN y respuestas pendientes
+     * (es el mismo servidor: ver [relocate] y StorageMigrator).
+     */
+    fun applyDefaults(context: Context) {
+        val retired = BuildConfig.RETIRED_HOSTS.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val current = server(context)
+        val target = upgradeTarget(current, BuildConfig.DEFAULT_SERVER, retired) ?: return
+        if (current == null) prefs(context).edit().putString(KEY_SERVER, target).commit()
+        else relocate(context, target)
+    }
+
+    /**
+     * A qué dirección debe pasar la tablet al abrir: la de fábrica si no tiene ninguna o si la que
+     * tiene es de un dominio retirado (cualquier esquema o puerto). Null si se queda como está.
+     */
+    fun upgradeTarget(current: String?, default: String, retiredHosts: List<String>): String? {
+        if (current == null) return default
+        val host = try {
+            URI(current).host?.lowercase()
+        } catch (_: Exception) {
+            null
+        } ?: return null
+        return if (retiredHosts.any { it.equals(host, ignoreCase = true) } && current != default) default else null
     }
 
     fun kioskUrl(server: String) = "$server/kiosk"

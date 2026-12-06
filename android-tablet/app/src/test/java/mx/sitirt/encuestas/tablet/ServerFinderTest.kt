@@ -11,7 +11,7 @@ class ServerFinderTest {
         assertTrue(ServerFinder.searchable("http://192.168.0.101:3000"))
         assertTrue(ServerFinder.searchable("http://10.0.0.5:3000"))
         assertTrue(ServerFinder.searchable("http://172.16.4.2:3000"))
-        assertFalse(ServerFinder.searchable("https://encuestas.sitirt.mx"))
+        assertFalse(ServerFinder.searchable("https://cuentanos.com.mx"))
         assertFalse(ServerFinder.searchable("http://8.8.8.8:3000"))
         assertFalse(ServerFinder.searchable("http://172.32.0.1:3000"))
         assertFalse(ServerFinder.searchable("no es una dirección"))
@@ -39,6 +39,6 @@ class ServerFinderTest {
 
     @Test
     fun `nada que revisar para un servidor en internet`() {
-        assertTrue(ServerFinder.targets("https://encuestas.sitirt.mx", listOf("192.168.0.57")).isEmpty())
+        assertTrue(ServerFinder.targets("https://cuentanos.com.mx", listOf("192.168.0.57")).isEmpty())
     }
 }
