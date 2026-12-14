@@ -111,7 +111,7 @@ export function PublicSurvey({
         className="flex-1"
         footer={footer}
         rememberPhoneKey="encuesta:celular"
-        loyaltyCode={withPoints ? loyaltyCodeApi(survey.id) : undefined}
+        loyaltyCode={withPoints ? loyaltyCodeApi(survey.id, null, { rememberDevice: true }) : undefined}
       />
     </div>
   );

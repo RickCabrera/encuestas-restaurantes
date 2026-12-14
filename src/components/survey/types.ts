@@ -47,6 +47,8 @@ export type LoyaltyOutcome =
 /** Respuesta al pedir el código de WhatsApp para ganar puntos. */
 export type CodeRequestOutcome =
   | { status: "sent"; otpId: string; maskedPhone: string; resendInSec: number }
+  /** Ya confirmó este número en este celular: no se manda WhatsApp. */
+  | { status: "trusted"; otpId: string }
   | { status: "not_required" }
   | { status: "already_today"; balance: number }
   | { status: "invalid_phone" }
@@ -71,13 +73,23 @@ export type LoyaltyCodeApi = {
   verify: (otpId: string, code: string) => Promise<CodeVerifyOutcome>;
 };
 
-/** Llamadas a /api/loyalty/code desde el navegador (con el token de la tablet si hay). */
-export function loyaltyCodeApi(surveyId: string, token?: string | null): LoyaltyCodeApi {
+/**
+ * Llamadas a /api/loyalty/code desde el navegador (con el token de la tablet si hay).
+ * `rememberDevice`: solo en el celular del comensal (QR). Al confirmar el código, el servidor recuerda
+ * ese celular y ya no le manda WhatsApp. Nunca en la tablet.
+ */
+export function loyaltyCodeApi(surveyId: string, token?: string | null, opts: { rememberDevice?: boolean } = {}): LoyaltyCodeApi {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
   const post = async <T>(url: string, body: unknown): Promise<T | { status: "offline" }> => {
     try {
-      const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body), cache: "no-store" });
+      const res = await fetch(url, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        cache: "no-store",
+        credentials: "same-origin",
+      });
       const data = (await res.json().catch(() => null)) as T | null;
       return data && typeof data === "object" && "status" in data ? data : { status: "offline" };
     } catch {
@@ -86,7 +98,12 @@ export function loyaltyCodeApi(surveyId: string, token?: string | null): Loyalty
   };
   return {
     request: (phone) => post<CodeRequestOutcome>("/api/loyalty/code", { surveyId, phone }),
-    verify: (otpId, code) => post<CodeVerifyOutcome>("/api/loyalty/code/verify", { otpId, code }),
+    verify: (otpId, code) =>
+      post<CodeVerifyOutcome>("/api/loyalty/code/verify", {
+        otpId,
+        code,
+        remember: !token && !!opts.rememberDevice,
+      }),
   };
 }
 

@@ -138,6 +138,131 @@ describe("ganar puntos con código de WhatsApp", () => {
     expect(sent).toMatchObject({ status: "sent", maskedPhone: "•• •••• 5678" });
     const r2 = await verifyRoute(req("http://x/api/loyalty/code/verify", { otpId: sent.otpId, code: lastCode() }));
     expect(await r2.json()).toEqual({ status: "verified" });
+    // Sin `remember` no se recuerda el celular.
+    expect(r2.headers.get("set-cookie")).toBeNull();
+  });
+});
+
+describe("celular de confianza (sesión larga)", () => {
+  const req = (url: string, body: unknown, headers: Record<string, string> = {}) =>
+    new Request(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": `10.8.${Math.floor(Math.random() * 250)}.1`, ...headers },
+      body: JSON.stringify(body),
+    });
+  const cookieOf = (res: Response) => {
+    const raw = res.headers.get("set-cookie");
+    const m = raw && /cuentanos_celular=([^;]+)/.exec(raw);
+    return m ? `cuentanos_celular=${m[1]}` : null;
+  };
+
+  /** Primera vez en el celular: llega WhatsApp, lo confirma y se guarda la cookie. */
+  async function firstTime(r: R, phone = PHONE) {
+    const r1 = await requestRoute(req("http://x/api/loyalty/code", { surveyId: r.survey.id, phone }));
+    const sent = (await r1.json()) as { status: string; otpId: string };
+    expect(sent.status).toBe("sent");
+    const r2 = await verifyRoute(
+      req("http://x/api/loyalty/code/verify", { otpId: sent.otpId, code: lastCode(), remember: true }),
+    );
+    expect(await r2.json()).toEqual({ status: "verified" });
+    const raw = r2.headers.get("set-cookie")!;
+    expect(raw).toMatch(/HttpOnly/i);
+    expect(raw).toMatch(/Path=\/api\/loyalty/);
+    expect(raw).toMatch(/Max-Age=7776000/);
+    return { cookie: cookieOf(r2)!, otpId: sent.otpId };
+  }
+
+  it("después del primer código ya no manda WhatsApp a ese celular y sí da los puntos", async () => {
+    const c = await chain();
+    const { cookie, otpId } = await firstTime(c.one);
+    expect((await answer(c.one, { loyaltyOtpId: otpId })).loyalty).toMatchObject({ status: "earned" });
+
+    // Otro día, otra sucursal de la cadena: sin mensaje.
+    const before = dryRunOutbox.length;
+    const r = await requestRoute(req("http://x/api/loyalty/code", { surveyId: c.two.survey.id, phone: PHONE }, { cookie }));
+    const trusted = (await r.json()) as { status: string; otpId: string };
+    expect(trusted.status).toBe("trusted");
+    expect(dryRunOutbox.length).toBe(before);
+    expect((await answer(c.two, { loyaltyOtpId: trusted.otpId })).loyalty).toMatchObject({ status: "earned", balance: 20 });
+    // El código sin mensaje también es de un solo uso.
+    expect((await answer(c.two, { loyaltyOtpId: trusted.otpId })).loyalty).toEqual({ status: "unverified" });
+  });
+
+  it("la cookie solo sirve para el número que se confirmó", async () => {
+    const c = await chain();
+    const { cookie } = await firstTime(c.one);
+    const r = await requestRoute(
+      req("http://x/api/loyalty/code", { surveyId: c.two.survey.id, phone: "5599990000" }, { cookie }),
+    );
+    expect(((await r.json()) as { status: string }).status).toBe("sent");
+  });
+
+  it("un mismo celular puede recordar varios números con la misma cookie", async () => {
+    const c = await chain();
+    const { cookie } = await firstTime(c.one);
+    const r1 = await requestRoute(
+      req("http://x/api/loyalty/code", { surveyId: c.one.survey.id, phone: "5599990000" }, { cookie }),
+    );
+    const sent = (await r1.json()) as { otpId: string };
+    const r2 = await verifyRoute(
+      req("http://x/api/loyalty/code/verify", { otpId: sent.otpId, code: lastCode(), remember: true }, { cookie }),
+    );
+    expect(cookieOf(r2)).toBe(cookie);
+    for (const phone of [PHONE, "5599990000"]) {
+      const r = await requestRoute(req("http://x/api/loyalty/code", { surveyId: c.two.survey.id, phone }, { cookie }));
+      expect(((await r.json()) as { status: string }).status).toBe("trusted");
+    }
+  });
+
+  it("no sirve en otra cadena, con cookie falsa ni vencida", async () => {
+    const c = await chain();
+    const { cookie } = await firstTime(c.one);
+    const other = await createRestaurantWithSurvey("otra", "ACTIVE", (await createOrg("Otra")).id);
+    await db.update(s.restaurants).set({ loyaltyPoints: 10 });
+    const ask = async (surveyId: string, cookieHeader: string) =>
+      (
+        (await (
+          await requestRoute(req("http://x/api/loyalty/code", { surveyId, phone: PHONE }, { cookie: cookieHeader }))
+        ).json()) as {
+          status: string;
+        }
+      ).status;
+
+    expect(await ask(other.survey.id, cookie)).toBe("sent");
+    expect(await ask(c.two.survey.id, `cuentanos_celular=${"A".repeat(43)}`)).toBe("sent");
+    await db.update(s.loyaltyTrustedDevices).set({ expiresAt: new Date(Date.now() - 1000) });
+    expect(await ask(c.two.survey.id, cookie)).toBe("sent");
+  });
+
+  it("la tablet nunca guarda ni usa la cookie", async () => {
+    const c = await chain();
+    const { cookie } = await firstTime(c.one);
+    // Con token de tablet (aunque sea inválido) no se devuelve cookie al verificar…
+    const r1 = await requestEarnCode({ surveyId: c.two.survey.id, phone: "5599990000", rateKey: "tablet" });
+    if (r1.status !== "sent") throw new Error(r1.status);
+    const r2 = await verifyRoute(
+      req(
+        "http://x/api/loyalty/code/verify",
+        { otpId: r1.otpId, code: lastCode(), remember: true },
+        { authorization: "Bearer x" },
+      ),
+    );
+    expect(await r2.json()).toEqual({ status: "verified" });
+    expect(r2.headers.get("set-cookie")).toBeNull();
+    // …y con token de tablet no vinculada se rechaza aunque traiga la cookie.
+    const r3 = await requestRoute(
+      req("http://x/api/loyalty/code", { surveyId: c.two.survey.id, phone: PHONE }, { cookie, authorization: "Bearer x" }),
+    );
+    expect(r3.status).toBe(401);
+  });
+
+  it("repetir la verificación de un código ya usado no recuerda el celular", async () => {
+    const c = await chain();
+    const otpId = await earnCode(c.one);
+    expect(await verifyEarnCode(otpId, lastCode())).toEqual({ status: "verified" });
+    const r = await verifyRoute(req("http://x/api/loyalty/code/verify", { otpId, code: "000000", remember: true }));
+    expect(await r.json()).toEqual({ status: "verified" });
+    expect(r.headers.get("set-cookie")).toBeNull();
   });
 });
 

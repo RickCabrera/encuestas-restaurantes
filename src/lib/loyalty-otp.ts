@@ -7,6 +7,7 @@ import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
 import { getBalance, LoyaltyError } from "./loyalty";
+import { isTrustedDevice } from "./loyalty-trusted-device";
 import { maskPhone, normalizePhone } from "./phone";
 import { rateLimit } from "./rate-limit";
 import { loyaltyVerificationEnabled, sendVerificationCode } from "./whatsapp";
@@ -48,6 +49,8 @@ function newCode() {
 
 export type RequestCodeResult =
   | { status: "sent"; otpId: string; maskedPhone: string; resendInSec: number }
+  /** Celular de confianza: ya confirmó este número en este navegador; no se manda WhatsApp. */
+  | { status: "trusted"; otpId: string }
   /** WhatsApp no está configurado: se ganan puntos sin código (comportamiento anterior). */
   | { status: "not_required" }
   /** Ya ganó hoy en esta sucursal: no se gasta un mensaje. */
@@ -99,8 +102,12 @@ async function createAndSend(p: {
   return { status: "sent", otpId: row.id, maskedPhone: maskPhone(p.phone), resendInSec: RESEND_AFTER_SEC };
 }
 
-/** El comensal pide el código para ganar puntos al final de la encuesta. */
-export async function requestEarnCode(input: { surveyId: string; phone: string; rateKey: string }) {
+/**
+ * El comensal pide el código para ganar puntos al final de la encuesta.
+ * `trustedToken`: la cookie del celular de confianza (solo desde el celular del comensal, nunca la
+ * tablet). Si es válida para este número, no se manda WhatsApp: se crea un código ya verificado.
+ */
+export async function requestEarnCode(input: { surveyId: string; phone: string; rateKey: string; trustedToken?: string | null }) {
   if (!loyaltyVerificationEnabled()) return { status: "not_required" } as RequestCodeResult;
   const phone = normalizePhone(input.phone);
   if (!phone) return { status: "invalid_phone" } as RequestCodeResult;
@@ -134,6 +141,27 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
 
   const byClient = await rateLimit(`otp:client:${input.rateKey}`, 10, 10 * 60);
   if (!byClient.ok) return { status: "rate_limited", retryAfterSec: byClient.retryAfterSec } as RequestCodeResult;
+
+  if (await isTrustedDevice(input.trustedToken, s.organizationId, phone)) {
+    // Mismo flujo que un código verificado (se gasta una sola vez al guardar la respuesta), sin mensaje.
+    const now = new Date();
+    const [row] = await db
+      .insert(loyaltyOtps)
+      .values({
+        organizationId: s.organizationId,
+        restaurantId: s.restaurantId,
+        phone,
+        purpose: "EARN",
+        codeHash: "dispositivo-de-confianza",
+        expiresAt: new Date(now.getTime() + CODE_TTL_MIN * 60_000),
+        verifiedAt: now,
+        deliveryStatus: "trusted_device",
+      })
+      .returning({ id: loyaltyOtps.id });
+    logger.info("loyalty.otp_skipped_trusted", { restaurantId: s.restaurantId });
+    return { status: "trusted", otpId: row.id } as RequestCodeResult;
+  }
+
   const byPhone = await phoneLimits(s.organizationId, phone);
   if (!byPhone.ok) return { status: "rate_limited", retryAfterSec: byPhone.retryAfterSec } as RequestCodeResult;
 
@@ -154,7 +182,7 @@ async function checkCode(
   otpId: string,
   code: string,
   where: { purpose: "EARN" | "REDEEM"; consume: boolean },
-): Promise<VerifyResult & { otp?: typeof loyaltyOtps.$inferSelect }> {
+): Promise<VerifyResult & { otp?: typeof loyaltyOtps.$inferSelect; fresh?: boolean }> {
   return db.transaction(async (tx) => {
     const [otp] = await tx
       .select()
@@ -177,14 +205,30 @@ async function checkCode(
       .update(loyaltyOtps)
       .set(where.consume ? { verifiedAt: now, consumedAt: now } : { verifiedAt: now })
       .where(eq(loyaltyOtps.id, otp.id));
-    return { status: "verified", otp };
+    // fresh: el código se revisó en esta llamada (no es un reintento de uno ya verificado).
+    return { status: "verified", otp, fresh: true };
   });
 }
 
 /** El comensal escribe el código que le llegó. */
 export async function verifyEarnCode(otpId: string, code: string): Promise<VerifyResult> {
+  const { result } = await verifyEarnCodeWithOwner(otpId, code);
+  return result;
+}
+
+/**
+ * Igual que verifyEarnCode, pero también dice de qué cadena y número era el código (para recordar
+ * el celular de confianza). Solo para el servidor: no se manda al navegador.
+ */
+export async function verifyEarnCodeWithOwner(
+  otpId: string,
+  code: string,
+): Promise<{ result: VerifyResult; owner: { organizationId: string; phone: string } | null }> {
   const r = await checkCode(otpId, code, { purpose: "EARN", consume: false });
-  return r.status === "wrong_code" ? { status: r.status, attemptsLeft: r.attemptsLeft } : { status: r.status };
+  const result: VerifyResult =
+    r.status === "wrong_code" ? { status: r.status, attemptsLeft: r.attemptsLeft } : { status: r.status };
+  const owner = r.status === "verified" && r.fresh && r.otp ? { organizationId: r.otp.organizationId, phone: r.otp.phone } : null;
+  return { result, owner };
 }
 
 /**

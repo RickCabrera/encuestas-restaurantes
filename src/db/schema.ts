@@ -398,6 +398,34 @@ export const loyaltyOtps = pgTable(
   ],
 );
 
+/**
+ * Celulares de confianza del programa de puntos: después del primer código de WhatsApp verificado
+ * desde el celular del comensal (QR), ese navegador guarda un token y por 90 días ya no se le manda
+ * código a ese número para ganar puntos. Nunca se usa en la tablet del restaurante.
+ * Un mismo navegador puede tener varios números (una fila por número y cadena).
+ */
+export const loyaltyTrustedDevices = pgTable(
+  "loyalty_trusted_devices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    phone: text("phone").notNull(),
+    /** SHA-256 del token; el token en claro solo vive en la cookie del navegador. */
+    tokenHash: text("token_hash").notNull(),
+    /** Se recorre cada vez que se usa (sesión larga mientras el comensal siga viniendo). */
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("loyalty_trusted_devices_token_phone").on(t.tokenHash, t.organizationId, t.phone),
+    index("loyalty_trusted_devices_phone_idx").on(t.organizationId, t.phone),
+  ],
+);
+
 export const passwordResetTokens = pgTable("password_reset_tokens", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id")

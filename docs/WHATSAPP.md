@@ -3,6 +3,7 @@
 Para que nadie gane ni gaste puntos con el celular de otra persona (por ejemplo, un mesero que vio el número del cliente):
 
 - **Ganar**: al final de la encuesta el comensal escribe su celular, le llega un **código de 6 números por WhatsApp** y lo escribe. Solo así se suman los puntos. Si no lo confirma, la encuesta se guarda sin puntos. Si ya ganó hoy en esa sucursal, no se manda mensaje.
+- **Celular de confianza (sesión larga)**: cuando el comensal confirma el código desde **su propio celular** (encuesta por QR), ese navegador queda recordado para ese número por **90 días**. Las siguientes veces ya no se le manda WhatsApp para ganar puntos, en ninguna sucursal de la cadena. Cada vez que vuelve, los 90 días empiezan de nuevo. Se guarda una cookie segura (`cuentanos_celular`, HttpOnly, solo para `/api/loyalty`) y en la base solo el hash del token (tabla `loyalty_trusted_devices`). Si el comensal borra los datos del navegador o cambia de celular, se le pide código otra vez. **En la tablet del restaurante nunca se recuerda** (la usan muchas personas): ahí se sigue pidiendo código.
 - **Canjear**: en **Panel → Puntos**, el personal elige el premio y toca **Enviar código por WhatsApp**. El código le llega al cliente, él se lo dicta, y solo con ese código se descuentan los puntos. El código sirve solo para ese premio, esa sucursal y ese celular.
 
 Reglas: el código vence en 10 minutos, se permiten 5 intentos, máximo 3 códigos por celular cada 10 minutos y 10 al día. Los ajustes manuales del administrador no piden código.
@@ -11,7 +12,7 @@ Sin WhatsApp configurado todo funciona como antes (sin código). La página **Pu
 
 ## Costo
 
-Meta cobra cada mensaje **entregado**. Tarifa de México para mensajes de autenticación desde el 1 de octubre de 2026: **$0.0085 USD (≈ $0.16 MXN)**. Una encuesta con puntos = 1 mensaje; un canje = 1 mensaje; cada reenvío = 1 mensaje.
+Meta cobra cada mensaje **entregado**. Tarifa de México para mensajes de autenticación desde el 1 de octubre de 2026: **$0.0085 USD (≈ $0.16 MXN)**. Una encuesta con puntos = 1 mensaje (por QR, solo la primera vez en cada celular; en la tablet, cada vez); un canje = 1 mensaje; cada reenvío = 1 mensaje.
 
 ## Configuración en Meta (separada de otros productos del portafolio)
 

@@ -210,6 +210,11 @@ export function SurveyRunner({
         setResendIn(r.resendInSec);
         setPointsStep("code");
         return;
+      case "trusted":
+        // Este celular ya confirmó ese número antes: no se manda WhatsApp.
+        setFromPoints(true);
+        void submit(answers, normalized, r.otpId);
+        return;
       case "not_required":
         setFromPoints(true);
         void submit(answers, normalized);
@@ -443,9 +448,11 @@ export function SurveyRunner({
                 </p>
               ) : (
                 <p id="loyalty-phone-hint" className="mt-2 text-[14px] text-ink-faint">
-                  {loyaltyCode
-                    ? "Te mandaremos un código por WhatsApp para confirmar que es tuyo."
-                    : "Solo lo usamos para tus puntos."}{" "}
+                  {!loyaltyCode
+                    ? "Solo lo usamos para tus puntos."
+                    : rememberPhoneKey
+                      ? "La primera vez te mandaremos un código por WhatsApp; después ya no en este celular."
+                      : "Te mandaremos un código por WhatsApp para confirmar que es tuyo."}{" "}
                   Máximo una vez al día por sucursal.
                 </p>
               )}
