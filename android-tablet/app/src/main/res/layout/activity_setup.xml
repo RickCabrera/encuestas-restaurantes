@@ -91,6 +91,18 @@
                 android:textSize="20sp" />
 
             <Button
+                android:id="@+id/use_cloud"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/field_bg"
+                android:stateListAnimator="@null"
+                android:textAllCaps="false"
+                android:textColor="@color/ink"
+                android:textSize="18sp"
+                android:visibility="gone" />
+
+            <Button
                 android:id="@+id/cancel"
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="match_parent"

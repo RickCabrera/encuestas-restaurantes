@@ -92,11 +92,13 @@ La segunda hace los dos gestos (menú del personal y menú de la app) con la pan
 
    Con cable y `adb`: `adb install cuentanos-tablet-1.1.0-37.apk`
 
-2. Abre **Cuéntanos Tablet**. La primera vez pide la **Dirección del servidor**:
-   - En internet: `https://encuestas.sitirt.mx`
-   - En la red local: `http://192.168.1.50:3000`
+2. Abre **Cuéntanos Tablet**. Se conecta sola a la nube, `https://cuentanos.com.mx`: no hay que escribir nada.
 
-   Toca **Guardar y conectar**. La app comprueba que la dirección responda (`/api/health`) antes de guardarla; si no responde, dice por qué y no guarda nada. Si escribes la dirección sin `https://` o `http://`, prueba primero la versión segura.
+   Solo si el restaurante usa una PC propia: mantén presionadas 5 segundos las dos esquinas de arriba, entra con el PIN, toca **Cambiar servidor** y escribe la dirección de la PC (por ejemplo `http://192.168.1.50:3000`). Para regresar a la nube, en esa misma pantalla toca **Usar la nube (cuentanos.com.mx)**.
+
+   Las tablets que tenían guardada la dirección anterior de la nube (Railway o `encuestas.sitirt.mx`) se pasan solas a `cuentanos.com.mx` al actualizar la app, sin desvincularse. Las que tenían una PC la conservan.
+
+   En **Cambiar servidor**, toca **Guardar y conectar**. La app comprueba que la dirección responda (`/api/health`) antes de guardarla; si no responde, dice por qué y no guarda nada. Si escribes la dirección sin `https://` o `http://`, prueba primero la versión segura.
 
 3. La primera vez Android muestra el aviso "Viendo en pantalla completa". Toca **Entendido**; no vuelve a salir.
 

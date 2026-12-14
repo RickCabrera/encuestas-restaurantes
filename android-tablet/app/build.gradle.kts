@@ -7,6 +7,11 @@ plugins {
 // Sin ellas (compilación local) sale un APK release sin firmar; para probar usa assembleDebug.
 val keystoreFile: String? = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
 
+// Servidor predeterminado: la nube de Cuéntanos. La tablet se conecta ahí sola al instalarla;
+// una PC del restaurante solo se usa si alguien la escribe en "Cambiar servidor".
+val defaultServer: String =
+    (System.getenv("TABLET_SERVER_URL")?.takeIf { it.isNotBlank() } ?: "https://cuentanos.com.mx").trimEnd('/')
+
 android {
     namespace = "mx.sitirt.encuestas.tablet"
     compileSdk = 35
@@ -18,6 +23,7 @@ android {
         versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "DEFAULT_SERVER", "\"$defaultServer\"")
     }
 
     signingConfigs {

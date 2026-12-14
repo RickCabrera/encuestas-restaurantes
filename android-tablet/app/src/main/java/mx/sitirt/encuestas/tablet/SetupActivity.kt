@@ -46,6 +46,18 @@ class SetupActivity : Activity() {
             }
         }
 
+        // Si está en una PC, un toque la regresa a la nube.
+        if (current != ServerConfig.DEFAULT_SERVER) {
+            findViewById<Button>(R.id.use_cloud).apply {
+                text = getString(R.string.setup_use_cloud, ServerConfig.DEFAULT_SERVER.substringAfter("://"))
+                visibility = View.VISIBLE
+                setOnClickListener {
+                    input.setText(ServerConfig.DEFAULT_SERVER)
+                    submit()
+                }
+            }
+        }
+
         save.setOnClickListener { submit() }
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_GO) {

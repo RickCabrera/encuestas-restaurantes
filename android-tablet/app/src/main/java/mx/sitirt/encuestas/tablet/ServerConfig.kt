@@ -22,8 +22,47 @@ object ServerConfig {
     private fun prefs(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    /** Dirección base sin diagonal final, p. ej. `https://encuestas.sitirt.mx`. */
-    fun server(context: Context): String? = prefs(context).getString(KEY_SERVER, null)
+    /** Servidor predeterminado: la nube (BuildConfig.DEFAULT_SERVER, `https://cuentanos.com.mx`). */
+    val DEFAULT_SERVER: String = BuildConfig.DEFAULT_SERVER
+
+    /**
+     * Direcciones anteriores de la misma nube (antes del dominio propio). Una tablet que tenga
+     * guardada una de estas se pasa sola al dominio, conservando la vinculación.
+     */
+    private val LEGACY_CLOUD_HOSTS = setOf(
+        "encuestas-restaurantes-production.up.railway.app",
+        "encuestas.sitirt.mx",
+    )
+
+    fun isLegacyCloud(url: String): Boolean {
+        val host = try {
+            URI(url).host?.lowercase()
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return host in LEGACY_CLOUD_HOSTS
+    }
+
+    private fun saved(context: Context): String? = prefs(context).getString(KEY_SERVER, null)
+
+    /**
+     * Dirección base sin diagonal final, p. ej. `https://cuentanos.com.mx`.
+     * - Tablet nueva (nada guardado): la nube, sin pedir dirección.
+     * - Guardada con una dirección anterior de la nube (Railway): se muda al dominio.
+     * - Guardada con una PC (`http://192.168…`): se respeta, porque alguien la eligió a mano.
+     */
+    fun server(context: Context): String? {
+        val current = saved(context)
+        if (current == null) {
+            prefs(context).edit().putString(KEY_SERVER, DEFAULT_SERVER).commit()
+            return DEFAULT_SERVER
+        }
+        if (current != DEFAULT_SERVER && isLegacyCloud(current)) {
+            relocate(context, DEFAULT_SERVER)
+            return DEFAULT_SERVER
+        }
+        return current
+    }
 
     /** Identificador de la instalación del servidor (de `/api/health`); null si no se conoce. */
     fun instance(context: Context): String? = prefs(context).getString(KEY_INSTANCE, null)
@@ -65,7 +104,7 @@ object ServerConfig {
      * pendientes que la página guardó allí (MainActivity, StorageMigrator).
      */
     fun relocate(context: Context, url: String) {
-        val current = server(context) ?: return
+        val current = saved(context) ?: return
         if (url == current) return
         // Si ya había una mudanza sin terminar, lo guardado sigue en la dirección de origen.
         val from = migrateFrom(context) ?: current

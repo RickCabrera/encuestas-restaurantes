@@ -4,8 +4,9 @@
     <string name="version_label">Versión %1$s (%2$d)</string>
 
     <string name="setup_title">Dirección del servidor</string>
-    <string name="setup_help">Escribe la dirección del sistema de encuestas. Por ejemplo https://encuestas.sitirt.mx o http://192.168.1.50:3000</string>
-    <string name="setup_hint" translatable="false">https://encuestas.sitirt.mx</string>
+    <string name="setup_help">La tablet usa la nube de Cuéntanos (https://cuentanos.com.mx). Solo escribe otra dirección si el restaurante usa una PC propia, por ejemplo http://192.168.1.50:3000</string>
+    <string name="setup_hint" translatable="false">https://cuentanos.com.mx</string>
+    <string name="setup_use_cloud">Usar la nube (%1$s)</string>
     <string name="setup_save">Guardar y conectar</string>
     <string name="setup_cancel">Cancelar</string>
     <string name="setup_checking">Comprobando %1$s…</string>
@@ -16,7 +17,7 @@
     <string name="setup_pending_warning">Hay %1$d respuestas sin enviar al servidor actual. Si escribes la nueva IP del mismo servidor, la tablet las pasa y sigue vinculada. Si es otro servidor, se quedan guardadas en la tablet y solo se envían al volver a esta dirección.</string>
 
     <string name="offline_title">Sin conexión, reintentando</string>
-    <string name="offline_detail">No se pudo abrir %1$s. Se reintenta cada 10 segundos y, si la PC cambió de IP, la tablet la busca sola en la red.</string>
+    <string name="offline_detail">No se pudo abrir %1$s. Se reintenta cada 10 segundos y, si es una PC que cambió de IP, la tablet la busca sola en la red.</string>
     <string name="offline_moving">El servidor cambió de dirección. Reconectando con %1$s…</string>
     <string name="offline_hint">Para cambiar la dirección, mantén presionadas 5 segundos las dos esquinas de arriba.</string>
 
