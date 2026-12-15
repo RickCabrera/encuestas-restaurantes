@@ -49,6 +49,8 @@ export type LoyaltyOutcome =
 /** Respuesta al pedir el código de WhatsApp para ganar puntos. */
 export type CodeRequestOutcome =
   | { status: "sent"; otpId: string; maskedPhone: string; resendInSec: number }
+  /** Confirmación al revés: el comensal manda el código desde su WhatsApp (waLink). */
+  | { status: "inbound"; otpId: string; code: string; waLink: string; expiresInSec: number }
   /** Ya confirmó este número en este celular: no se manda WhatsApp. */
   | { status: "trusted"; otpId: string }
   | { status: "not_required" }
@@ -73,6 +75,8 @@ export type CodeVerifyOutcome =
 export type LoyaltyCodeApi = {
   request: (phone: string) => Promise<CodeRequestOutcome>;
   verify: (otpId: string, code: string) => Promise<CodeVerifyOutcome>;
+  /** Confirmación al revés: ¿ya llegó el mensaje del comensal? */
+  inboundStatus: (otpId: string) => Promise<{ status: "pending" | "verified" | "expired" | "offline" }>;
 };
 
 /**
@@ -106,6 +110,22 @@ export function loyaltyCodeApi(surveyId: string, token?: string | null, opts: { 
         code,
         remember: !token && !!opts.rememberDevice,
       }),
+    inboundStatus: async (otpId) => {
+      try {
+        const remember = !token && opts.rememberDevice ? "&remember=1" : "";
+        const res = await fetch(`/api/loyalty/code/status?otpId=${encodeURIComponent(otpId)}${remember}`, {
+          headers,
+          cache: "no-store",
+          credentials: "same-origin",
+        });
+        const data = (await res.json().catch(() => null)) as { status?: string } | null;
+        return data?.status === "verified" || data?.status === "pending" || data?.status === "expired"
+          ? { status: data.status }
+          : { status: "offline" };
+      } catch {
+        return { status: "offline" };
+      }
+    },
   };
 }
 

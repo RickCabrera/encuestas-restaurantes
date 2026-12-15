@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/logger";
-import { recordDeliveryStatus } from "@/lib/loyalty-otp";
-import { validWebhookSignature } from "@/lib/whatsapp";
+import { confirmInbound, recordDeliveryStatus } from "@/lib/loyalty-otp";
+import { sendText, validWebhookSignature } from "@/lib/whatsapp";
 
 /**
  * Webhook de la app de Meta de Cuéntanos (solo de este proyecto).
  * GET: Meta lo verifica una vez con WHATSAPP_VERIFY_TOKEN.
- * POST: estados de entrega de los códigos (sent, delivered, read, failed). No respondemos mensajes.
+ * POST: estados de entrega de los códigos (sent, delivered, read, failed) y mensajes que manda el
+ * comensal para confirmar su número (confirmación al revés). Se le contesta con texto libre, que no
+ * cuesta dentro de las 24 h después de que él escribió.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -18,7 +20,17 @@ export async function GET(req: Request) {
 }
 
 type StatusChange = { id: string; status: string; errors?: { code?: number; title?: string }[] };
-type Payload = { entry?: { changes?: { value?: { statuses?: StatusChange[] } }[] }[] };
+type InboundMessage = { from: string; id: string; type: string; text?: { body?: string } };
+type Payload = {
+  entry?: { changes?: { value?: { statuses?: StatusChange[]; messages?: InboundMessage[] } }[] }[];
+};
+
+const REPLY = {
+  verified: "✅ ¡Listo! Confirmamos tu número. Regresa a la encuesta: tus puntos se suman en un momento.",
+  expired: "Ese código ya venció. En la encuesta toca «Generar otro» y vuelve a enviarlo.",
+  not_found:
+    "Hola 👋 Este WhatsApp es solo para confirmar los puntos de Cuéntanos. Para sumar puntos, contesta la encuesta del restaurante y toca «Confirmar con WhatsApp».",
+};
 
 export async function POST(req: Request) {
   const raw = await req.text();
@@ -36,6 +48,16 @@ export async function POST(req: Request) {
       for (const s of change.value?.statuses ?? []) {
         await recordDeliveryStatus(s.id, s.status);
         if (s.status === "failed") logger.warn("whatsapp.delivery_failed", { id: s.id, errors: s.errors });
+      }
+      for (const m of change.value?.messages ?? []) {
+        if (m.type !== "text" || !m.text?.body || !m.from) continue;
+        const r = await confirmInbound(m.from, m.text.body);
+        await sendText(
+          m.from,
+          r.status === "mismatch"
+            ? `Este WhatsApp no es el número que escribiste en la encuesta (${r.maskedPhone}). Escribe en la encuesta el número de este WhatsApp y vuelve a enviar el mensaje.`
+            : REPLY[r.status],
+        );
       }
     }
   }

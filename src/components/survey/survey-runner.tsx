@@ -82,7 +82,11 @@ export function SurveyRunner({
   const lastPhone = useRef<string | null>(null);
   const lastOtp = useRef<string | null>(null);
   /** Paso dentro de "points": escribir el celular o el código que llegó por WhatsApp. */
-  const [pointsStep, setPointsStep] = useState<"phone" | "code">("phone");
+  const [pointsStep, setPointsStep] = useState<"phone" | "code" | "whatsapp">("phone");
+  /** Confirmación al revés: el comensal manda el código desde su WhatsApp. */
+  const [inbound, setInbound] = useState<{ id: string; code: string; waLink: string; phone: string } | null>(null);
+  const [inboundExpired, setInboundExpired] = useState(false);
+  const [inboundQr, setInboundQr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState<{ id: string; masked: string; phone: string } | null>(null);
   const [code, setCode] = useState("");
@@ -191,6 +195,48 @@ export function SurveyRunner({
     return () => clearTimeout(t);
   }, [resendIn]);
 
+  // Confirmación al revés: pregunta cada 2.5 s si ya llegó el mensaje del comensal.
+  useEffect(() => {
+    if (pointsStep !== "whatsapp" || !inbound || inboundExpired || !loyaltyCode || stage !== "points") return;
+    let stop = false;
+    const tick = async () => {
+      const r = await loyaltyCode.inboundStatus(inbound.id);
+      if (stop) return;
+      if (r.status === "verified") {
+        setFromPoints(true);
+        void submit(answers, inbound.phone, inbound.id);
+        return;
+      }
+      if (r.status === "expired") {
+        setInboundExpired(true);
+        return;
+      }
+      onActivity?.(); // que la tablet no regrese al inicio mientras el comensal manda el mensaje
+      timer = setTimeout(tick, 2500);
+    };
+    let timer = setTimeout(tick, 2500);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+    // submit/answers cambian de identidad; solo importa el paso y la confirmación.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointsStep, inbound, inboundExpired, stage]);
+
+  // En la tablet, un QR para abrir WhatsApp en el celular del comensal.
+  useEffect(() => {
+    if (!inbound || rememberPhoneKey) return;
+    let alive = true;
+    void import("qrcode").then((QR) =>
+      QR.toDataURL(inbound.waLink, { margin: 1, width: 320 }).then((url) => {
+        if (alive) setInboundQr(url);
+      }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [inbound, rememberPhoneKey]);
+
   /** Pide el código. Devuelve true si se mandó y hay que escribirlo. */
   const sendCode = async (normalized: string) => {
     if (!loyaltyCode) {
@@ -210,6 +256,11 @@ export function SurveyRunner({
         setCode("");
         setResendIn(r.resendInSec);
         setPointsStep("code");
+        return;
+      case "inbound":
+        setInbound({ id: r.otpId, code: r.code, waLink: r.waLink, phone: normalized });
+        setInboundExpired(false);
+        setPointsStep("whatsapp");
         return;
       case "trusted":
         // Este celular ya confirmó ese número antes: no se manda WhatsApp.
@@ -319,7 +370,7 @@ export function SurveyRunner({
   const back = () => {
     onActivity?.();
     if (advanceTimer.current) clearTimeout(advanceTimer.current);
-    if (stage === "points" && pointsStep === "code") {
+    if (stage === "points" && pointsStep !== "phone") {
       setPointsStep("phone");
       setCodeError(null);
     } else if (stage === "points") setStage("questions");
@@ -574,6 +625,93 @@ export function SurveyRunner({
               </div>
             </div>
           </form>
+        ) : null}
+
+        {(stage === "points" || (stage === "submitting" && fromPoints)) && pointsStep === "whatsapp" && inbound ? (
+          <div className="flex w-full max-w-xl flex-col items-center gap-7">
+            <div>
+              <p className="mb-3 text-[15px] text-ink-soft">Confirma tu celular</p>
+              <h2
+                ref={headingRef}
+                tabIndex={-1}
+                className="font-display text-[clamp(28px,4.4cqi,48px)] font-semibold leading-[1.1] outline-none"
+              >
+                Confirma con WhatsApp
+              </h2>
+              <p className="mx-auto mt-4 max-w-md text-lg text-ink-soft">
+                {rememberPhoneKey
+                  ? "Toca el botón: se abre WhatsApp con el mensaje listo. Solo envíalo y regresa aquí."
+                  : "Escanea el código con la cámara de tu celular: se abre WhatsApp con el mensaje listo. Solo envíalo."}
+              </p>
+            </div>
+            {inboundExpired ? (
+              <div className="flex flex-col items-center gap-3">
+                <p role="alert" className="text-[15px] text-chile">
+                  Se acabó el tiempo para confirmar.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void sendCode(inbound.phone)}
+                  disabled={busy}
+                  className="inline-flex h-14 items-center rounded-full bg-[var(--brand)] px-10 font-display text-xl font-semibold text-[var(--brand-ink)] disabled:opacity-40"
+                >
+                  Generar otro
+                </button>
+              </div>
+            ) : (
+              <>
+                {rememberPhoneKey ? (
+                  <a
+                    href={inbound.waLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => onActivity?.()}
+                    className="inline-flex h-16 items-center gap-3 rounded-full bg-[#25D366] px-10 font-display text-xl font-semibold text-white"
+                  >
+                    Abrir WhatsApp
+                  </a>
+                ) : inboundQr ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={inboundQr}
+                    alt="Código QR para abrir WhatsApp"
+                    width={240}
+                    height={240}
+                    className="rounded-2xl bg-white p-2"
+                  />
+                ) : (
+                  <div className="h-[240px] w-[240px] animate-pulse rounded-2xl bg-line-soft" aria-hidden />
+                )}
+                <p className="text-base text-ink-soft">
+                  Tu código: <strong className="font-mono text-xl tracking-[0.2em] text-ink">{inbound.code}</strong>
+                </p>
+                <p className="text-[15px] text-ink-soft" role="status">
+                  {stage === "submitting" ? "¡Confirmado! Sumando tus puntos…" : "Esperando tu mensaje…"}
+                </p>
+              </>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onActivity?.();
+                  setPointsStep("phone");
+                }}
+                disabled={stage === "submitting" || busy}
+                className="inline-flex h-11 items-center rounded-full px-4 text-base text-ink-soft hover:bg-line-soft disabled:opacity-40"
+              >
+                Cambiar número
+              </button>
+              <button
+                type="button"
+                onClick={submitWithoutPhone}
+                disabled={stage === "submitting" || busy}
+                className="inline-flex h-11 items-center rounded-full px-4 text-base text-ink-soft hover:bg-line-soft disabled:opacity-40"
+              >
+                Enviar sin puntos
+              </button>
+            </div>
+          </div>
         ) : null}
 
         {stage === "done" ? (

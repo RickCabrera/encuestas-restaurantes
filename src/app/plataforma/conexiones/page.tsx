@@ -6,7 +6,14 @@ import { db } from "@/db";
 import { APP_TIMEZONE } from "@/lib/dates";
 import { licenseSigningConfigured } from "@/lib/license-token";
 import { appUrl } from "@/lib/request";
-import { otpTemplateStatus, whatsappBlocked, whatsappLastError, whatsappMode } from "@/lib/whatsapp";
+import {
+  inboundEnabled,
+  inboundNumber,
+  otpTemplateStatus,
+  whatsappBlocked,
+  whatsappLastError,
+  whatsappMode,
+} from "@/lib/whatsapp";
 
 export const metadata = { title: "Conexiones" };
 export const dynamic = "force-dynamic";
@@ -78,7 +85,8 @@ export default async function ConnectionsPage() {
   const waTemplate = wa === "live" ? await otpTemplateStatus() : null;
   const waError = whatsappLastError();
   const waBlocked = whatsappBlocked();
-  const waReady = wa === "live" && waTemplate?.state === "found" && waTemplate.status === "APPROVED" && !waBlocked;
+  const waInbound = inboundEnabled();
+  const waReady = waInbound || (wa === "live" && waTemplate?.state === "found" && waTemplate.status === "APPROVED" && !waBlocked);
 
   return (
     <>
@@ -125,7 +133,15 @@ export default async function ConnectionsPage() {
           title="WhatsApp (códigos de puntos)"
           ok={waReady ? true : "warn"}
           status={
-            wa === "off" ? "Apagado" : wa === "dry-run" ? "Modo de prueba" : waReady ? "Mandando códigos" : "Sin código por ahora"
+            wa === "off"
+              ? "Apagado"
+              : wa === "dry-run"
+                ? "Modo de prueba"
+                : waInbound
+                  ? "El comensal escribe primero"
+                  : waReady
+                    ? "Mandando códigos"
+                    : "Sin código por ahora"
           }
         >
           {wa === "off" ? (
@@ -134,6 +150,15 @@ export default async function ConnectionsPage() {
             <p>WHATSAPP_DRY_RUN=1: no se manda nada, el código se escribe en el log.</p>
           ) : (
             <>
+              <p className="mb-2">
+                <strong className="text-ink">Confirmación al revés</strong> (sin plantillas ni método de pago: el comensal manda
+                un mensaje ya escrito al WhatsApp de Cuéntanos):{" "}
+                {waInbound
+                  ? `activa con el número ${inboundNumber()}. Si no llegan las confirmaciones, toca Revisar ahora.`
+                  : !inboundNumber()
+                    ? "falta WHATSAPP_INBOUND_NUMBER (el número de Cuéntanos como en wa.me, p. ej. 522285275231)."
+                    : "falta WHATSAPP_APP_SECRET (Clave secreta de la app de Meta), para validar que los mensajes vienen de Meta."}
+              </p>
               <p>
                 Número {process.env.WHATSAPP_PHONE_NUMBER_ID}. Plantilla{" "}
                 <strong className="text-ink">{process.env.WHATSAPP_OTP_TEMPLATE || "codigo_verificacion"}</strong>:{" "}
@@ -179,6 +204,8 @@ export default async function ConnectionsPage() {
               "WHATSAPP_OTP_TEMPLATE",
               "WHATSAPP_OTP_LANG",
               "WHATSAPP_APP_SECRET",
+              "WHATSAPP_INBOUND_NUMBER",
+              "WHATSAPP_VERIFY_TOKEN",
             ]}
           />
         </Card>

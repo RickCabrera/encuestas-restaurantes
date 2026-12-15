@@ -51,6 +51,78 @@ function markAccountProblem(code: number | null, message: string) {
   logger.warn("whatsapp.account_problem", { code, message, retryInMin: BLOCK_MS / 60_000 });
 }
 
+/**
+ * Confirmación "al revés" (sin plantillas ni método de pago): el comensal manda desde su WhatsApp
+ * un mensaje ya escrito con un código al número de Cuéntanos; el webhook lo recibe y confirma el
+ * número. Los mensajes que llegan y las respuestas dentro de las 24 h no cuestan.
+ * WHATSAPP_INBOUND_NUMBER: el número de Cuéntanos como lo usa wa.me (p. ej. 522285275231).
+ */
+export function inboundNumber() {
+  const n = (process.env.WHATSAPP_INBOUND_NUMBER ?? "").replace(/\D/g, "");
+  return n.length >= 10 ? n : null;
+}
+
+export function inboundEnabled() {
+  return whatsappMode() === "live" && !!inboundNumber() && !!process.env.WHATSAPP_APP_SECRET;
+}
+
+export function inboundText(code: string) {
+  return `Hola Cuéntanos, mi código es ${code}`;
+}
+
+export function inboundLink(code: string) {
+  return `https://wa.me/${inboundNumber()}?text=${encodeURIComponent(inboundText(code))}`;
+}
+
+/** Respuesta de texto libre (gratis dentro de las 24 h después de que el cliente escribió). */
+export async function sendText(waId: string, body: string) {
+  if (whatsappMode() !== "live") {
+    logger.info("whatsapp.text_dry", { body });
+    return;
+  }
+  try {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: waId,
+        type: "text",
+        text: { body },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) logger.warn("whatsapp.text_failed", { status: res.status, body: (await res.text()).slice(0, 300) });
+  } catch (e) {
+    logger.warn("whatsapp.text_failed", { message: (e as Error).message });
+  }
+}
+
+/**
+ * Suscribe la cuenta de WhatsApp a la app y apunta los avisos a nuestro webhook (con el token del
+ * usuario del sistema; no hace falta entrar a la app de Meta). Idempotente.
+ */
+export async function subscribeWebhook(callbackUrl: string) {
+  const waba = process.env.WHATSAPP_WABA_ID;
+  const verify = process.env.WHATSAPP_VERIFY_TOKEN;
+  if (!process.env.WHATSAPP_TOKEN || !waba || !verify) {
+    return { ok: false as const, detail: "Faltan WHATSAPP_TOKEN, WHATSAPP_WABA_ID o WHATSAPP_VERIFY_TOKEN." };
+  }
+  try {
+    const r = await graph(`${waba}/subscribed_apps`, {
+      method: "POST",
+      body: JSON.stringify({ override_callback_uri: callbackUrl, verify_token: verify }),
+    });
+    if (!r.ok) {
+      return { ok: false as const, detail: r.body.error?.error_user_msg || r.body.error?.message || "Meta no lo aceptó" };
+    }
+    return { ok: true as const };
+  } catch (e) {
+    return { ok: false as const, detail: (e as Error).message };
+  }
+}
+
 /** ¿Se pide código de WhatsApp para ganar y canjear puntos? */
 export function loyaltyVerificationEnabled() {
   return whatsappMode() !== "off" && !whatsappBlocked();

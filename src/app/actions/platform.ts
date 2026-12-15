@@ -22,7 +22,15 @@ import { countActivePlatformAdmins, getOrCreateInternalOrg } from "@/lib/platfor
 import { appUrl } from "@/lib/request";
 import { setAccent } from "@/lib/settings";
 import { ACCENT_PRESETS } from "@/lib/ui-theme";
-import { clearWhatsappBlock, ensureOtpTemplate, sendVerificationCode, whatsappLastError, whatsappMode } from "@/lib/whatsapp";
+import {
+  clearWhatsappBlock,
+  ensureOtpTemplate,
+  inboundEnabled,
+  sendVerificationCode,
+  subscribeWebhook,
+  whatsappLastError,
+  whatsappMode,
+} from "@/lib/whatsapp";
 
 export type LinkState = ActionState & { link?: string; expiresLabel?: string; emailed?: boolean };
 
@@ -317,6 +325,14 @@ export async function checkWhatsappAction(): Promise<ActionState> {
   await requirePlatformAdmin();
   if (whatsappMode() !== "live") return { error: "Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en Railway." };
   clearWhatsappBlock();
+  // Que los mensajes del comensal lleguen a nuestro webhook (confirmación al revés).
+  const sub = await subscribeWebhook(`${await appUrl()}/api/whatsapp/webhook`);
+  if (inboundEnabled()) {
+    revalidatePath("/plataforma/conexiones");
+    return sub.ok
+      ? { ok: true, message: "Listo: los mensajes de los comensales llegan al sistema (confirmación al revés)." }
+      : { error: `Meta no dejó conectar los mensajes: ${sub.detail}` };
+  }
   const t = await ensureOtpTemplate();
   revalidatePath("/plataforma/conexiones");
   if (t.state === "found") return { ok: true, message: `Plantilla ${TEMPLATE_STATUS[t.status] ?? t.status}.` };

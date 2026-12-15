@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { loyaltyOtps, loyaltyRewards, restaurants, surveys } from "@/db/schema";
 import type { SessionUser } from "./auth";
@@ -10,7 +10,7 @@ import { earnsToday, getBalance, LoyaltyError } from "./loyalty";
 import { isTrustedDevice } from "./loyalty-trusted-device";
 import { maskPhone, normalizePhone } from "./phone";
 import { rateLimit } from "./rate-limit";
-import { loyaltyVerificationEnabled, sendVerificationCode } from "./whatsapp";
+import { inboundEnabled, inboundLink, loyaltyVerificationEnabled, sendVerificationCode } from "./whatsapp";
 
 /**
  * Códigos de WhatsApp del programa de puntos:
@@ -49,6 +49,8 @@ function newCode() {
 
 export type RequestCodeResult =
   | { status: "sent"; otpId: string; maskedPhone: string; resendInSec: number }
+  /** Confirmación al revés: el comensal manda el código desde su WhatsApp (waLink). */
+  | { status: "inbound"; otpId: string; code: string; waLink: string; expiresInSec: number }
   /** Celular de confianza: ya confirmó este número en este navegador; no se manda WhatsApp. */
   | { status: "trusted"; otpId: string }
   /** WhatsApp no está configurado: se ganan puntos sin código (comportamiento anterior). */
@@ -171,6 +173,7 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
   const byPhone = await phoneLimits(s.organizationId, phone);
   if (!byPhone.ok) return { status: "rate_limited", retryAfterSec: byPhone.retryAfterSec } as RequestCodeResult;
 
+  if (inboundEnabled()) return createInbound({ organizationId: s.organizationId, restaurantId: s.restaurantId, phone });
   return createAndSend({ organizationId: s.organizationId, restaurantId: s.restaurantId, phone, purpose: "EARN" });
 }
 
@@ -322,4 +325,94 @@ export async function consumeRedeemCode(
 /** Avisos del webhook: estado de entrega de los mensajes (para saber si un código no llegó). */
 export async function recordDeliveryStatus(messageId: string, status: string) {
   await db.update(loyaltyOtps).set({ deliveryStatus: status }).where(eq(loyaltyOtps.waMessageId, messageId));
+}
+
+// ───────── Confirmación al revés: el comensal escribe primero ─────────
+
+const INBOUND_TTL_MIN = 15;
+const INBOUND_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sin 0/O ni 1/I
+const INBOUND_PREFIX = "in:";
+
+function newInboundCode() {
+  let c = "";
+  for (let i = 0; i < 6; i++) c += INBOUND_ALPHABET[randomInt(0, INBOUND_ALPHABET.length)];
+  return c;
+}
+
+/**
+ * Crea la confirmación pendiente. El código se muestra en pantalla (no es secreto): lo que
+ * confirma el número es que el mensaje llegue desde ese WhatsApp.
+ */
+async function createInbound(p: { organizationId: string; restaurantId: string; phone: string }): Promise<RequestCodeResult> {
+  const code = newInboundCode();
+  const [row] = await db
+    .insert(loyaltyOtps)
+    .values({
+      organizationId: p.organizationId,
+      restaurantId: p.restaurantId,
+      phone: p.phone,
+      purpose: "EARN",
+      codeHash: INBOUND_PREFIX + code,
+      deliveryStatus: "inbound_pending",
+      expiresAt: new Date(Date.now() + INBOUND_TTL_MIN * 60_000),
+    })
+    .returning({ id: loyaltyOtps.id });
+  logger.info("loyalty.inbound_created", { restaurantId: p.restaurantId });
+  return { status: "inbound", otpId: row.id, code, waLink: inboundLink(code), expiresInSec: INBOUND_TTL_MIN * 60 };
+}
+
+export type InboundStatus = "pending" | "verified" | "expired";
+
+/** La pantalla pregunta cada pocos segundos si ya llegó el mensaje. */
+export async function inboundStatus(
+  otpId: string,
+): Promise<{ status: InboundStatus; owner: { organizationId: string; phone: string } | null }> {
+  const otp = await db.query.loyaltyOtps.findFirst({ where: and(eq(loyaltyOtps.id, otpId), eq(loyaltyOtps.purpose, "EARN")) });
+  if (!otp || otp.consumedAt) return { status: "expired", owner: null };
+  if (otp.verifiedAt) return { status: "verified", owner: { organizationId: otp.organizationId, phone: otp.phone } };
+  if (otp.expiresAt.getTime() < Date.now()) return { status: "expired", owner: null };
+  return { status: "pending", owner: null };
+}
+
+export type InboundResult =
+  { status: "verified" } | { status: "mismatch"; maskedPhone: string } | { status: "expired" } | { status: "not_found" };
+
+/**
+ * Llegó un mensaje al WhatsApp de Cuéntanos (webhook). `fromWaId` lo pone Meta (no se puede
+ * falsificar): si trae un código pendiente y es del mismo número que escribió el comensal, se
+ * confirma.
+ */
+export async function confirmInbound(fromWaId: string, text: string): Promise<InboundResult> {
+  const candidates = [...new Set(text.toUpperCase().match(/\b[A-HJ-NP-Z2-9]{6}\b/g) ?? [])].slice(0, 5);
+  if (candidates.length === 0) return { status: "not_found" };
+  const rows = await db
+    .select()
+    .from(loyaltyOtps)
+    .where(
+      and(
+        eq(loyaltyOtps.purpose, "EARN"),
+        isNull(loyaltyOtps.consumedAt),
+        inArray(
+          loyaltyOtps.codeHash,
+          candidates.map((c) => INBOUND_PREFIX + c),
+        ),
+      ),
+    )
+    .orderBy(desc(loyaltyOtps.createdAt))
+    .limit(1);
+  const otp = rows[0];
+  if (!otp) return { status: "not_found" };
+  if (otp.verifiedAt) return { status: "verified" };
+  if (otp.expiresAt.getTime() < Date.now()) return { status: "expired" };
+  const phone = normalizePhone(fromWaId);
+  if (phone !== otp.phone) {
+    logger.info("loyalty.inbound_mismatch", { restaurantId: otp.restaurantId });
+    return { status: "mismatch", maskedPhone: maskPhone(otp.phone) };
+  }
+  await db
+    .update(loyaltyOtps)
+    .set({ verifiedAt: new Date(), deliveryStatus: "inbound_verified" })
+    .where(eq(loyaltyOtps.id, otp.id));
+  logger.info("loyalty.inbound_verified", { restaurantId: otp.restaurantId });
+  return { status: "verified" };
 }

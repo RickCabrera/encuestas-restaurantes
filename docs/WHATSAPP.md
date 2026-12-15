@@ -25,6 +25,15 @@ El portafolio de Meta Business se comparte con otro producto (Toyaquí). **No se
 5. **Usuario del sistema** nuevo (Configuración del negocio → Usuarios del sistema) con acceso **solo** a la app y la WABA de Cuéntanos; token permanente con permisos `whatsapp_business_messaging` y `whatsapp_business_management`.
 6. **Webhook** de la app: URL `https://cuentanos.com.mx/api/whatsapp/webhook`, token de verificación = `WHATSAPP_VERIFY_TOKEN`, suscrito al campo `messages`.
 
+## Confirmación al revés (recomendada: sin plantillas ni método de pago)
+
+En lugar de mandarle un código al comensal, **él le escribe a Cuéntanos**: al final de la encuesta toca **Confirmar con WhatsApp** (en la tablet, escanea un QR) y se abre WhatsApp con un mensaje ya escrito, por ejemplo _"Hola Cuéntanos, mi código es K7P2QX"_. El webhook recibe el mensaje, comprueba que viene del mismo número que escribió en la encuesta, lo confirma y le contesta "Listo". La pantalla se entera sola y suma los puntos.
+
+- No usa plantillas ni necesita método de pago: los mensajes que llegan no cuestan y la respuesta de texto dentro de las 24 h tampoco.
+- Se activa con `WHATSAPP_INBOUND_NUMBER` (el número de Cuéntanos como en wa.me, p. ej. `522285275231`) **y** `WHATSAPP_APP_SECRET` (sin la clave no se puede comprobar que el mensaje viene de Meta, y entonces cualquiera podría fingir un número).
+- En **Plataforma → Conexiones**, **Revisar ahora** apunta los mensajes de la cuenta de WhatsApp a `/api/whatsapp/webhook` (con el token del usuario del sistema y `WHATSAPP_VERIFY_TOKEN`).
+- El código dura 15 minutos. En el celular del comensal (QR) se recuerda el celular 90 días, igual que con el código.
+
 ## Variables en Railway
 
 | Variable                   | De dónde sale                                                               |
