@@ -26,10 +26,11 @@ export function whatsappMode(): "live" | "dry-run" | "off" {
  * BLOCK_MS se vuelve a intentar solo; "Revisar ahora" en Conexiones lo reintenta al momento.
  */
 const BLOCK_MS = 10 * 60_000;
-const state: { blockedUntil: number; lastError: { at: Date; code: number | null; message: string } | null } = {
-  blockedUntil: 0,
-  lastError: null,
-};
+type WaState = { blockedUntil: number; lastError: { at: Date; code: number | null; message: string } | null };
+// En globalThis: Next.js carga este módulo por separado para las rutas de la API y las páginas, y
+// el aviso tiene que ser el mismo para todos dentro del proceso.
+const g = globalThis as typeof globalThis & { __cuentanosWhatsapp?: WaState };
+const state: WaState = (g.__cuentanosWhatsapp ??= { blockedUntil: 0, lastError: null });
 
 export function whatsappBlocked() {
   return Date.now() < state.blockedUntil;
