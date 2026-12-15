@@ -70,6 +70,10 @@ export const organizations = pgTable("organizations", {
   internal: boolean("internal").notNull().default(false),
   /** Día del mes (1–28) en que vence la mensualidad. */
   billingDay: integer("billing_day").notNull().default(5),
+  /** Programa de puntos de la cadena. Apagado: la encuesta no pide celular y no se gana ni se canjea. */
+  loyaltyEnabled: boolean("loyalty_enabled").notNull().default(true),
+  /** Meses que duran los puntos desde que se ganan (los canjes gastan primero los más viejos). 0 = no vencen. */
+  loyaltyExpiryMonths: integer("loyalty_expiry_months").notNull().default(3),
   pcMode: pcMode("pc_mode").notNull().default("CLOUD"),
   /**
    * Solo en la PC: el cliente de la nube al que corresponde esta cadena. Una cadena sin cliente

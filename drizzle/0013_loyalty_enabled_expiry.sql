@@ -1,0 +1,2 @@
+ALTER TABLE "organizations" ADD COLUMN "loyalty_enabled" boolean DEFAULT true NOT NULL;--> statement-breakpoint
+ALTER TABLE "organizations" ADD COLUMN "loyalty_expiry_months" integer DEFAULT 3 NOT NULL;

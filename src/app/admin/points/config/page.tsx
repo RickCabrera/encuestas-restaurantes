@@ -5,9 +5,9 @@ import { restaurants } from "@/db/schema";
 import { Badge, EmptyState, Notice, PageHeader, Section } from "@/components/ui/primitives";
 import { requireAdmin } from "@/lib/auth";
 import { restaurantScope } from "@/lib/authz";
-import { listRewards, MAX_EARNS_PER_DAY, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
+import { EXPIRY_OPTIONS, getLoyaltySettings, listRewards, MAX_EARNS_PER_DAY, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
-import { AddReward, RewardRowActions, SurveyPointsForm } from "./config-forms";
+import { AddReward, LoyaltyProgramForm, RewardRowActions, SurveyPointsForm } from "./config-forms";
 
 export const metadata = { title: "Premios y configuración de puntos" };
 
@@ -25,6 +25,7 @@ export default async function PointsConfigPage() {
     .where(and(eq(restaurants.organizationId, admin.organizationId), restaurantScope(admin, restaurants.id)))
     .orderBy(asc(restaurants.name));
   const rewards = await listRewards(admin.organizationId);
+  const program = await getLoyaltySettings(admin.organizationId);
 
   return (
     <>
@@ -50,6 +51,10 @@ export default async function PointsConfigPage() {
           </Notice>
         )}
       </div>
+
+      <Section title="Programa de puntos" description="Aplica a todas las sucursales de la cadena." className="mb-12">
+        <LoyaltyProgramForm enabled={program.enabled} expiryMonths={program.expiryMonths} options={EXPIRY_OPTIONS} />
+      </Section>
 
       <Section
         title="Puntos por encuesta"

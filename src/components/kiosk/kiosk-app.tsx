@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SurveyRunner } from "@/components/survey/survey-runner";
-import { loyaltyCodeApi, readableOn, type RunnerSurvey, type SubmitPayload } from "@/components/survey/types";
+import { loyaltyCodeApi, pointsNotice, readableOn, type RunnerSurvey, type SubmitPayload } from "@/components/survey/types";
 import { Keypad } from "./keypad";
 import { backgroundRefreshMs, isNightPause } from "./schedule";
 import { hashPin, type KioskConfig, kioskStore } from "./storage";
@@ -488,12 +488,17 @@ function AttractScreen({
       )}
 
       {ready ? (
-        <span
-          className="inline-flex h-16 items-center rounded-full px-12 font-display text-2xl font-semibold motion-safe:animate-[pulse_2.4s_ease-in-out_infinite]"
-          style={{ background: brandInk, color: brandBg }}
-        >
-          Toca para comenzar
-        </span>
+        <div className="flex flex-col items-center gap-5">
+          <span
+            className="inline-flex h-16 items-center rounded-full px-12 font-display text-2xl font-semibold motion-safe:animate-[pulse_2.4s_ease-in-out_infinite]"
+            style={{ background: brandInk, color: brandBg }}
+          >
+            Toca para comenzar
+          </span>
+          {(config?.survey?.loyaltyPoints ?? 0) > 0 ? (
+            <p className="max-w-2xl text-[14px] leading-snug opacity-75">{pointsNotice(config?.survey?.loyaltyExpiryMonths)}</p>
+          ) : null}
+        </div>
       ) : (
         <span />
       )}

@@ -7,7 +7,7 @@ import { Badge, EmptyState, Notice, PageHeader, Section, Stat } from "@/componen
 import { requireUser } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { parseFilters } from "@/lib/filters";
-import { getLoyaltyOverview, getMember, listRewards } from "@/lib/loyalty";
+import { getLoyaltyOverview, getLoyaltySettings, getMember, listRewards } from "@/lib/loyalty";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
 import { listAccessibleRestaurants } from "@/lib/queries/restaurants";
@@ -78,24 +78,37 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
     />
   );
 
-  const setupNotice =
-    enabled.length === 0 ? (
-      <div className="mb-6">
-        <Notice tone="amber">
-          {isAdmin ? (
-            <>
-              Ninguna sucursal da puntos todavía.{" "}
-              <Link href="/admin/points/config" className="link">
-                Configura los puntos por encuesta
-              </Link>{" "}
-              para que la encuesta empiece a pedir el celular.
-            </>
-          ) : (
-            "Tus sucursales todavía no dan puntos. Pídele a un administrador que lo active."
-          )}
-        </Notice>
-      </div>
-    ) : null;
+  const program = await getLoyaltySettings(user.organizationId);
+  const setupNotice = !program.enabled ? (
+    <div className="mb-6">
+      <Notice tone="amber">
+        El programa de puntos está <strong>desactivado</strong>: las encuestas no piden celular y no se gana ni se canjea.{" "}
+        {isAdmin ? (
+          <Link href="/admin/points/config" className="link">
+            Actívalo en Premios y configuración
+          </Link>
+        ) : (
+          "Pídele a un administrador que lo active."
+        )}
+      </Notice>
+    </div>
+  ) : enabled.length === 0 ? (
+    <div className="mb-6">
+      <Notice tone="amber">
+        {isAdmin ? (
+          <>
+            Ninguna sucursal da puntos todavía.{" "}
+            <Link href="/admin/points/config" className="link">
+              Configura los puntos por encuesta
+            </Link>{" "}
+            para que la encuesta empiece a pedir el celular.
+          </>
+        ) : (
+          "Tus sucursales todavía no dan puntos. Pídele a un administrador que lo active."
+        )}
+      </Notice>
+    </div>
+  ) : null;
 
   // ---------- Ficha de un celular ----------
   if (tel) {
@@ -122,6 +135,15 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
               <Stat value={n(member.visits)} label="Encuestas con puntos" />
               <Stat value={n(member.redemptions)} label="Canjes" />
             </div>
+            {member.expired > 0 ? (
+              <p className="mt-3 text-[15px] text-ink-soft">
+                {n(member.expired)} puntos vencieron sin canjearse
+                {program.expiryMonths > 0
+                  ? ` (duran ${program.expiryMonths} ${program.expiryMonths === 1 ? "mes" : "meses"})`
+                  : ""}
+                .
+              </p>
+            ) : null}
 
             <div className="mt-8 grid gap-6 lg:grid-cols-2">
               <Section

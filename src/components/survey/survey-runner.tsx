@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { maskPhone, normalizePhone } from "@/lib/phone";
 import { QuestionInput } from "./question-input";
 import {
+  pointsNotice,
   type AnswerValue,
   type LoyaltyCodeApi,
   type LoyaltyOutcome,
@@ -428,6 +429,11 @@ export function SurveyRunner({
             >
               Comenzar
             </button>
+            {askPhone ? (
+              <p className="mx-auto mt-8 max-w-md text-[13px] leading-snug text-ink-faint">
+                {pointsNotice(survey.loyaltyExpiryMonths)}
+              </p>
+            ) : null}
           </div>
         ) : null}
 
@@ -503,9 +509,10 @@ export function SurveyRunner({
                   {!loyaltyCode
                     ? "Solo lo usamos para tus puntos."
                     : rememberPhoneKey
-                      ? "La primera vez te mandaremos un código por WhatsApp; después ya no en este celular."
-                      : "Te mandaremos un código por WhatsApp para confirmar que es tuyo."}{" "}
+                      ? "La primera vez confirmarás tu número con WhatsApp; después ya no en este celular."
+                      : "Confirmarás tu número con WhatsApp."}{" "}
                   {earnsPerDay <= 1 ? "Máximo una vez al día por sucursal." : `Máximo ${earnsPerDay} veces al día por sucursal.`}
+                  <span className="mt-1 block">{pointsNotice(survey.loyaltyExpiryMonths)}</span>
                 </p>
               )}
             </div>

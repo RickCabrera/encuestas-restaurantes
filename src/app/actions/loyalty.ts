@@ -4,12 +4,19 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { loyaltyRewards, restaurants } from "@/db/schema";
+import { loyaltyRewards, organizations, restaurants } from "@/db/schema";
 import type { ActionState } from "@/lib/action-state";
 import { requireAdmin, requireClientUser } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
 import { logger } from "@/lib/logger";
-import { adjustPoints, LoyaltyError, MAX_EARNS_PER_DAY, MAX_POINTS_PER_SURVEY, redeemReward } from "@/lib/loyalty";
+import {
+  adjustPoints,
+  EXPIRY_OPTIONS,
+  LoyaltyError,
+  MAX_EARNS_PER_DAY,
+  MAX_POINTS_PER_SURVEY,
+  redeemReward,
+} from "@/lib/loyalty";
 import { requestRedeemCode } from "@/lib/loyalty-otp";
 
 export type LoyaltyActionState = ActionState & { balance?: number };
@@ -159,6 +166,26 @@ export async function setRewardActiveAction(id: string, active: boolean) {
     .set({ active, updatedAt: new Date() })
     .where(and(eq(loyaltyRewards.id, id), eq(loyaltyRewards.organizationId, admin.organizationId)));
   revalidatePath("/admin/points", "layout");
+}
+
+/** Programa de puntos de toda la cadena: encendido/apagado y meses que duran los puntos. */
+export async function saveLoyaltyProgramAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requireAdmin();
+  const enabled = fd.get("enabled") === "on";
+  const months = Number(fd.get("expiryMonths"));
+  if (!(EXPIRY_OPTIONS as readonly number[]).includes(months)) return { error: "Elige cuánto duran los puntos." };
+  await db
+    .update(organizations)
+    .set({ loyaltyEnabled: enabled, loyaltyExpiryMonths: months })
+    .where(eq(organizations.id, admin.organizationId));
+  logger.info("loyalty.program_saved", { organizationId: admin.organizationId, enabled, months });
+  revalidatePath("/admin/points", "layout");
+  return {
+    ok: true,
+    message: enabled
+      ? `Programa de puntos activo. ${months > 0 ? `Los puntos duran ${months} ${months === 1 ? "mes" : "meses"}.` : "Los puntos no vencen."}`
+      : "Programa de puntos desactivado: las encuestas ya no piden celular y no se gana ni se canjea. Los saldos se conservan.",
+  };
 }
 
 /**

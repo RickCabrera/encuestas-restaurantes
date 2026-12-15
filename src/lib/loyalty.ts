@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { loyaltyRewards, loyaltyTransactions, restaurants } from "@/db/schema";
+import { loyaltyRewards, loyaltyTransactions, organizations, restaurants } from "@/db/schema";
 import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
@@ -29,13 +29,65 @@ type Ex = Pick<Tx, "execute">;
 const orgRestaurants = (organizationId: string) =>
   sql`(select ${restaurants.id} from ${restaurants} where ${restaurants.organizationId} = ${organizationId})`;
 
-/** Saldo del celular en toda la cadena. */
+/** Opciones de vigencia de los puntos (meses). 0 = no vencen. */
+export const EXPIRY_OPTIONS = [0, 1, 2, 3, 6, 12] as const;
+
+/**
+ * Fecha antes de la cual los puntos ganados ya vencieron, según la cadena (-infinity si no vencen).
+ */
+const expiryCutoff = (organizationId: string) => sql`(
+  select case when o.loyalty_expiry_months > 0
+    then now() - make_interval(months => o.loyalty_expiry_months)
+    else '-infinity'::timestamptz end
+  from ${organizations} o where o.id = ${organizationId}
+)`;
+
+/**
+ * Saldo (agregado sobre los movimientos de un celular) con vencimiento "primero en entrar,
+ * primero en salir": lo gastado (canjes y ajustes negativos) consume primero los puntos más
+ * viejos; de lo ganado antes del corte, lo que no se gastó ya venció.
+ *   saldo = ganado vigente − max(0, gastado − ganado vencido)
+ */
+const balanceAgg = (cutoff: ReturnType<typeof sql>) => sql`greatest(0,
+  coalesce(sum(points) filter (where points > 0 and created_at >= ${cutoff}), 0)
+  - greatest(0,
+      coalesce(-sum(points) filter (where points < 0), 0)
+      - coalesce(sum(points) filter (where points > 0 and created_at < ${cutoff}), 0)))::int`;
+
+/** Saldo del celular en toda la cadena (sin los puntos vencidos). */
 export async function getBalance(organizationId: string, phone: string, ex: Ex = db): Promise<number> {
   const [row] = await ex.execute<{ balance: number }>(sql`
-    select coalesce(sum(points), 0)::int as balance from loyalty_transactions
+    select ${balanceAgg(expiryCutoff(organizationId))} as balance from loyalty_transactions
     where phone = ${phone} and restaurant_id in ${orgRestaurants(organizationId)}
   `);
   return Number(row?.balance ?? 0);
+}
+
+/** Puntos que ya vencieron sin gastarse (para mostrarlos en la ficha del celular). */
+async function getExpired(organizationId: string, phone: string): Promise<number> {
+  const [row] = await db.execute<{ expired: number }>(sql`
+    select greatest(0,
+      coalesce(sum(points) filter (where points > 0 and created_at < ${expiryCutoff(organizationId)}), 0)
+      - coalesce(-sum(points) filter (where points < 0), 0))::int as expired
+    from loyalty_transactions
+    where phone = ${phone} and restaurant_id in ${orgRestaurants(organizationId)}
+  `);
+  return Number(row?.expired ?? 0);
+}
+
+/** Ajustes del programa de puntos de la cadena. */
+export async function getLoyaltySettings(organizationId: string, ex: Pick<Tx, "select"> = db) {
+  const [o] = await ex
+    .select({ enabled: organizations.loyaltyEnabled, expiryMonths: organizations.loyaltyExpiryMonths })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId));
+  return { enabled: o?.enabled ?? true, expiryMonths: o?.expiryMonths ?? 3 };
+}
+
+async function assertProgramOn(organizationId: string, ex: Pick<Tx, "select"> = db) {
+  if (!(await getLoyaltySettings(organizationId, ex)).enabled) {
+    throw new LoyaltyError("El programa de puntos está desactivado. Actívalo en Puntos → Premios y configuración.");
+  }
 }
 
 /** Serializa los movimientos que restan puntos a un mismo celular de una cadena (no sobregirar). */
@@ -133,6 +185,7 @@ export async function redeemReward(
   const phone = normalizePhone(input.phone);
   if (!phone) throw new LoyaltyError("Celular inválido");
   assertBranch(user, input.restaurantId);
+  await assertProgramOn(user.organizationId);
   if (loyaltyVerificationEnabled()) {
     if (!input.otpId || !input.code) throw new LoyaltyError("Escribe el código que le llegó al cliente por WhatsApp");
     await consumeRedeemCode(user, {
@@ -181,6 +234,7 @@ export async function adjustPoints(
   const phone = normalizePhone(input.phone);
   if (!phone) throw new LoyaltyError("Celular inválido");
   assertBranch(user, input.restaurantId);
+  await assertProgramOn(user.organizationId);
   if (!Number.isInteger(input.points) || input.points === 0 || Math.abs(input.points) > MAX_ADJUST_POINTS)
     throw new LoyaltyError("Escribe una cantidad de puntos válida");
   const note = input.note.trim();
@@ -213,7 +267,7 @@ export async function getMember(user: SessionUser, rawPhone: string) {
   const inOrg = sql`${loyaltyTransactions.restaurantId} in ${orgRestaurants(user.organizationId)}`;
   const [totals] = await db
     .select({
-      balance: sql<number>`coalesce(sum(${loyaltyTransactions.points}), 0)::int`,
+      balance: sql<number>`${balanceAgg(expiryCutoff(user.organizationId))}`,
       earned: sql<number>`coalesce(sum(${loyaltyTransactions.points}) filter (where ${loyaltyTransactions.kind} = 'EARN'), 0)::int`,
       visits: sql<number>`count(*) filter (where ${loyaltyTransactions.kind} = 'EARN')::int`,
       redemptions: sql<number>`count(*) filter (where ${loyaltyTransactions.kind} = 'REDEEM')::int`,
@@ -237,9 +291,12 @@ export async function getMember(user: SessionUser, rawPhone: string) {
     .where(and(eq(loyaltyTransactions.phone, phone), inOrg))
     .orderBy(desc(loyaltyTransactions.createdAt))
     .limit(100);
+  const expired = await getExpired(user.organizationId, phone);
   return {
     phone,
     balance: Number(totals?.balance ?? 0),
+    /** Puntos que vencieron sin gastarse. */
+    expired,
     earned: Number(totals?.earned ?? 0),
     visits: Number(totals?.visits ?? 0),
     redemptions: Number(totals?.redemptions ?? 0),
@@ -268,8 +325,11 @@ export async function getLoyaltyOverview(user: SessionUser) {
     .where(scope);
   // Puntos sin canjear de toda la cadena (el saldo no es de una sucursal).
   const [o] = await db.execute<{ outstanding: number }>(sql`
-    select coalesce(sum(points), 0)::int as outstanding from loyalty_transactions
-    where restaurant_id in ${orgRestaurants(user.organizationId)}
+    select coalesce(sum(b), 0)::int as outstanding from (
+      select ${balanceAgg(expiryCutoff(user.organizationId))} as b from loyalty_transactions
+      where restaurant_id in ${orgRestaurants(user.organizationId)}
+      group by phone
+    ) t
   `);
   const recent = await db
     .select({

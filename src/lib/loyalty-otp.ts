@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { loyaltyOtps, loyaltyRewards, restaurants, surveys } from "@/db/schema";
+import { loyaltyOtps, loyaltyRewards, organizations, restaurants, surveys } from "@/db/schema";
 import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
@@ -136,11 +136,13 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
       points: restaurants.loyaltyPoints,
       earnsPerDay: restaurants.loyaltyEarnsPerDay,
       active: restaurants.active,
+      programOn: organizations.loyaltyEnabled,
     })
     .from(surveys)
     .innerJoin(restaurants, eq(restaurants.id, surveys.restaurantId))
+    .innerJoin(organizations, eq(organizations.id, restaurants.organizationId))
     .where(eq(surveys.id, input.surveyId));
-  if (!s || !s.active || s.points <= 0) return { status: "off" } as RequestCodeResult;
+  if (!s || !s.active || s.points <= 0 || !s.programOn) return { status: "off" } as RequestCodeResult;
 
   // Ya llegó al límite de hoy en esta sucursal: no se gasta un mensaje.
   const today = await earnsToday(db, s.restaurantId, phone, dayInTz(new Date()));

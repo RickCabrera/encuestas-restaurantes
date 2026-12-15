@@ -60,7 +60,7 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
       questions: true,
       restaurant: {
         columns: { id: true, name: true, active: true, organizationId: true, loyaltyPoints: true, loyaltyEarnsPerDay: true },
-        with: { organization: { columns: { active: true } } },
+        with: { organization: { columns: { active: true, loyaltyEnabled: true } } },
       },
     },
   });
@@ -111,7 +111,8 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
     : null;
   const lowScore = isLowScore(rules, normalized);
 
-  const wantsPoints = !!input.phone && survey.restaurant.loyaltyPoints > 0;
+  // Programa de puntos apagado en la cadena: la encuesta se guarda sin puntos.
+  const wantsPoints = !!input.phone && survey.restaurant.loyaltyPoints > 0 && survey.restaurant.organization.loyaltyEnabled;
   let loyalty: EarnResult | null = null;
   const inserted = await db.transaction(async (tx) => {
     const rows = await tx

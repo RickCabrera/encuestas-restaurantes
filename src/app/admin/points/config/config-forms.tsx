@@ -2,12 +2,56 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
-import { saveRewardAction, saveSurveyPointsAction, setRewardActiveAction } from "@/app/actions/loyalty";
+import { saveLoyaltyProgramAction, saveRewardAction, saveSurveyPointsAction, setRewardActiveAction } from "@/app/actions/loyalty";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Field, Notice } from "@/components/ui/primitives";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { type ActionState, initialState } from "@/lib/action-state";
+
+const MONTH_LABEL = (m: number) => (m === 0 ? "No vencen" : m === 1 ? "1 mes" : `${m} meses`);
+
+/** Encender/apagar el programa y cuánto duran los puntos. */
+export function LoyaltyProgramForm({
+  enabled,
+  expiryMonths,
+  options,
+}: {
+  enabled: boolean;
+  expiryMonths: number;
+  options: readonly number[];
+}) {
+  const [state, action] = useActionState(saveLoyaltyProgramAction, initialState);
+  return (
+    <form action={action} className="space-y-5">
+      {state.error ? <Notice tone="red">{state.error}</Notice> : null}
+      {state.ok && state.message ? <Notice tone="green">{state.message}</Notice> : null}
+      <label className="flex items-start gap-3">
+        <input type="checkbox" name="enabled" defaultChecked={enabled} className="mt-1 h-5 w-5 accent-[var(--accent)]" />
+        <span>
+          <strong className="text-ink">Programa de puntos activo</strong>
+          <span className="block text-[15px] text-ink-soft">
+            Si lo desactivas, las encuestas (QR y tablets) dejan de pedir el celular y no se gana ni se canjea en ninguna
+            sucursal. Los saldos se conservan por si lo vuelves a activar.
+          </span>
+        </span>
+      </label>
+      <Field label="Los puntos duran" htmlFor="expiry-months">
+        <select id="expiry-months" name="expiryMonths" className="input w-48" defaultValue={String(expiryMonths)}>
+          {options.map((m) => (
+            <option key={m} value={m}>
+              {MONTH_LABEL(m)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p className="text-[15px] text-ink-soft">
+        Cada punto vence a ese plazo desde que se ganó; al canjear se gastan primero los más viejos.
+      </p>
+      <SubmitButton pendingText="Guardando…">Guardar</SubmitButton>
+    </form>
+  );
+}
 
 export function SurveyPointsForm({
   branches,

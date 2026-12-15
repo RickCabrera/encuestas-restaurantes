@@ -22,7 +22,10 @@ export async function getActiveRunnerSurvey(restaurantId: string): Promise<Runne
     where: and(eq(surveys.restaurantId, restaurantId), eq(surveys.status, "ACTIVE")),
     with: {
       questions: { orderBy: (q, { asc }) => asc(q.position) },
-      restaurant: { columns: { loyaltyPoints: true, loyaltyEarnsPerDay: true } },
+      restaurant: {
+        columns: { loyaltyPoints: true, loyaltyEarnsPerDay: true },
+        with: { organization: { columns: { loyaltyEnabled: true, loyaltyExpiryMonths: true } } },
+      },
     },
   });
   if (!s || s.questions.length === 0) return null;
@@ -30,8 +33,10 @@ export async function getActiveRunnerSurvey(restaurantId: string): Promise<Runne
     id: s.id,
     welcomeText: s.welcomeText,
     closingText: s.closingText,
-    loyaltyPoints: s.restaurant.loyaltyPoints,
+    // Programa apagado en la cadena: la encuesta no pide celular.
+    loyaltyPoints: s.restaurant.organization.loyaltyEnabled ? s.restaurant.loyaltyPoints : 0,
     loyaltyEarnsPerDay: s.restaurant.loyaltyEarnsPerDay,
+    loyaltyExpiryMonths: s.restaurant.organization.loyaltyExpiryMonths,
     questions: s.questions.map((q) => ({ id: q.id, type: q.type, text: q.text, required: q.required, options: q.options })),
   };
 }

@@ -103,6 +103,9 @@ En la ficha de cada restaurante:
 Los comensales pueden ganar puntos al contestar la encuesta (QR o tablet). Al final se les pregunta su celular; es opcional y pueden enviar sin él.
 
 - **Activarlo:** en **Puntos → Premios y configuración**, escribe cuántos puntos da cada sucursal por encuesta. Con 0 la encuesta no pide el celular. Las tablets lo toman en cerca de un minuto.
+- **Activar o desactivar el programa:** en **Puntos → Premios y configuración → Programa de puntos**. Desactivado, las encuestas (QR y tablets) no piden celular y no se gana ni se canjea en ninguna sucursal; los saldos se conservan por si se vuelve a activar.
+- **Vencimiento:** de fábrica los puntos duran **3 meses** desde que se ganan (se puede cambiar a 1, 2, 6 o 12 meses, o que no venzan). Al canjear se gastan primero los más viejos; la ficha del celular muestra cuántos le vencieron.
+- **Aviso al comensal:** cuando la sucursal da puntos, la pantalla de inicio de la tablet y la pantalla del celular avisan que el programa está sujeto a cambios sin previo aviso, cuánto duran los puntos y dónde está el aviso de privacidad.
 - **Límite:** cada sucursal elige cuántas veces al día puede ganar puntos un mismo celular (de fábrica, 1). Se cambia en **Puntos → Premios y configuración**, columna **Veces por día** (de 1 a 100). Si contesta más veces ese día, la encuesta se guarda pero sin puntos.
 - **Saldo de la cadena:** los puntos se juntan en cualquier sucursal y se canjean en cualquiera.
 - **Premios:** en la misma página, agrega el catálogo (nombre y puntos que cuesta). Un premio desactivado ya no se puede canjear, pero los canjes pasados lo conservan.
