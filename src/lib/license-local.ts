@@ -31,7 +31,8 @@ import { applyChanges, exportChanges } from "./sync";
  * de la nube, o con la licencia vencida o bloqueada, no opera: nadie entra, las tablets se
  * desvinculan y el QR no recibe respuestas.
  */
-const DEFAULT_LICENSE_SERVER = "https://encuestas-restaurantes-production.up.railway.app";
+/** La nube de Cuéntanos (mismo servidor que la dirección anterior de Railway). */
+const DEFAULT_LICENSE_SERVER = "https://cuentanos.com.mx";
 /** Sin respuesta de la nube en este tiempo, se considera sin internet. */
 const TIMEOUT_MS = 8000;
 
