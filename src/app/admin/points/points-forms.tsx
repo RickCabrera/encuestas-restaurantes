@@ -127,6 +127,9 @@ function VerifiedRedeemForm({
   useEffect(() => {
     if (redeemState.ok && redeemState.message) onRedeemed(redeemState.message);
   }, [redeemState, onRedeemed]);
+  useEffect(() => {
+    if (codeState.redeemed) onRedeemed(codeState.redeemed.message);
+  }, [codeState, onRedeemed]);
 
   const sent = codeState.sent;
   if (!sent) {

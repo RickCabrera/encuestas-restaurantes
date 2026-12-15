@@ -26,6 +26,8 @@ export type RedeemCodeState = {
   error?: string;
   /** Código mandado al WhatsApp del cliente para este premio y sucursal. */
   sent?: { otpId: string; maskedPhone: string; rewardId: string; restaurantId: string; at: number };
+  /** WhatsApp no disponible en ese momento (cuenta sin pago, plantilla…): se canjeó sin código. */
+  redeemed?: { message: string };
 };
 
 /** Paso 1 del canje: manda el código al WhatsApp del cliente. */
@@ -50,8 +52,16 @@ export async function requestRedeemCodeAction(_prev: RedeemCodeState, fd: FormDa
         return { error: "Ese número no tiene WhatsApp." };
       case "rate_limited":
         return { error: `Se pidieron muchos códigos. Intenta en ${Math.ceil(r.retryAfterSec / 60)} min.` };
-      case "not_required":
-        return { error: "La verificación por WhatsApp no está activa." };
+      case "not_required": {
+        // WhatsApp no está disponible ahora mismo: el canje no se traba, se hace sin código.
+        const { balance, reward } = await redeemReward(user, parsed.data);
+        revalidatePath("/admin/points");
+        return {
+          redeemed: {
+            message: `Canjeado sin código (WhatsApp no disponible): ${reward.name}. Le quedan ${balance.toLocaleString("es-MX")} puntos.`,
+          },
+        };
+      }
       default:
         return { error: "No se pudo mandar el código por WhatsApp. Intenta de nuevo." };
     }

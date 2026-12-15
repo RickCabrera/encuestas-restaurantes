@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import { sendTestEmailAction, testDatabaseAction } from "@/app/actions/platform";
+import { checkWhatsappAction, sendTestEmailAction, sendWhatsappTestAction, testDatabaseAction } from "@/app/actions/platform";
 import { SpecForm } from "@/components/panel/spec-form";
 import { Badge, PageHeader } from "@/components/ui/primitives";
 import { db } from "@/db";
 import { APP_TIMEZONE } from "@/lib/dates";
 import { licenseSigningConfigured } from "@/lib/license-token";
 import { appUrl } from "@/lib/request";
+import { otpTemplateStatus, whatsappBlocked, whatsappLastError, whatsappMode } from "@/lib/whatsapp";
 
 export const metadata = { title: "Conexiones" };
 export const dynamic = "force-dynamic";
@@ -73,6 +74,11 @@ export default async function ConnectionsPage() {
   const configuredUrl = process.env.APP_URL?.replace(/\/$/, "");
   const url = await appUrl();
   const secretOk = (process.env.AUTH_SECRET ?? "").length >= 32;
+  const wa = whatsappMode();
+  const waTemplate = wa === "live" ? await otpTemplateStatus() : null;
+  const waError = whatsappLastError();
+  const waBlocked = whatsappBlocked();
+  const waReady = wa === "live" && waTemplate?.state === "found" && waTemplate.status === "APPROVED" && !waBlocked;
 
   return (
     <>
@@ -113,6 +119,68 @@ export default async function ConnectionsPage() {
           <div className="mt-4">
             <SpecForm action={sendTestEmailAction} fields={[]} submitLabel="Enviar correo de prueba" pendingText="Enviando…" />
           </div>
+        </Card>
+
+        <Card
+          title="WhatsApp (códigos de puntos)"
+          ok={waReady ? true : "warn"}
+          status={
+            wa === "off" ? "Apagado" : wa === "dry-run" ? "Modo de prueba" : waReady ? "Mandando códigos" : "Sin código por ahora"
+          }
+        >
+          {wa === "off" ? (
+            <p>Sin WHATSAPP_TOKEN y WHATSAPP_PHONE_NUMBER_ID los puntos se ganan y canjean sin código. Ver docs/WHATSAPP.md.</p>
+          ) : wa === "dry-run" ? (
+            <p>WHATSAPP_DRY_RUN=1: no se manda nada, el código se escribe en el log.</p>
+          ) : (
+            <>
+              <p>
+                Número {process.env.WHATSAPP_PHONE_NUMBER_ID}. Plantilla{" "}
+                <strong className="text-ink">{process.env.WHATSAPP_OTP_TEMPLATE || "codigo_verificacion"}</strong>:{" "}
+                {waTemplate?.state === "found"
+                  ? waTemplate.status === "APPROVED"
+                    ? "aprobada."
+                    : `${waTemplate.status}${waTemplate.rejected && waTemplate.rejected !== "NONE" ? ` (${waTemplate.rejected})` : ""}.`
+                  : waTemplate?.state === "missing"
+                    ? "todavía no existe; se crea sola en cuanto Meta lo permita (o con Revisar ahora)."
+                    : `no se pudo consultar (${waTemplate?.detail}).`}
+              </p>
+              {waBlocked && waError ? (
+                <p className="mt-2">
+                  <strong className="text-ink">Meta rechazó el último envío</strong> ({waError.code ?? "sin código"}:{" "}
+                  {waError.message}
+                  ). Mientras tanto los puntos se ganan y canjean <strong className="text-ink">sin código</strong>; se reintenta
+                  solo cada 10 minutos. Causas comunes: la cuenta de WhatsApp sin método de pago o la plantilla sin aprobar.
+                </p>
+              ) : (
+                <p className="mt-2">
+                  Si Meta rechaza un envío (sin método de pago, plantilla sin aprobar…), los puntos siguen funcionando sin código
+                  y se reintenta solo cada 10 minutos.
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap items-start gap-3">
+                <SpecForm action={checkWhatsappAction} fields={[]} submitLabel="Revisar ahora" pendingText="Revisando…" />
+              </div>
+              <div className="mt-4">
+                <SpecForm
+                  action={sendWhatsappTestAction}
+                  fields={[{ name: "phone", label: "Celular para la prueba", type: "tel", placeholder: "10 dígitos" }]}
+                  submitLabel="Mandar código de prueba"
+                  pendingText="Mandando…"
+                />
+              </div>
+            </>
+          )}
+          <Vars
+            names={[
+              "WHATSAPP_TOKEN",
+              "WHATSAPP_PHONE_NUMBER_ID",
+              "WHATSAPP_WABA_ID",
+              "WHATSAPP_OTP_TEMPLATE",
+              "WHATSAPP_OTP_LANG",
+              "WHATSAPP_APP_SECRET",
+            ]}
+          />
         </Card>
 
         <Card

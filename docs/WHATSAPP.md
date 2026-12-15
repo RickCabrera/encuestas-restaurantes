@@ -38,6 +38,10 @@ El portafolio de Meta Business se comparte con otro producto (Toyaquí). **No se
 
 En cuanto `WHATSAPP_TOKEN` y `WHATSAPP_PHONE_NUMBER_ID` están puestas, la verificación se activa sola. Para apagarla, se borran.
 
+`WHATSAPP_WABA_ID` (identificador de la cuenta de WhatsApp de Cuéntanos) permite que el servidor **cree solo la plantilla** `codigo_verificacion` si no existe, y que **Plataforma → Conexiones** muestre su estado, con los botones **Revisar ahora** y **Mandar código de prueba**.
+
+**Si Meta rechaza un envío** (cuenta sin método de pago, plantilla que no existe o sin aprobar, token vencido…), los puntos no se traban: el comensal gana sin código y el personal canjea sin código, y se reintenta solo cada 10 minutos (o al momento con **Revisar ahora**). Si la plantilla no existe, en ese reintento se crea. Así, con las variables puestas, basta con agregar el método de pago en Meta: el siguiente intento crea la plantilla y, en cuanto Meta la aprueba, empiezan a llegar los códigos.
+
 ## Desarrollo
 
 `WHATSAPP_DRY_RUN=1`: no manda mensajes; el código aparece en el log del servidor (`whatsapp.dry_run`).

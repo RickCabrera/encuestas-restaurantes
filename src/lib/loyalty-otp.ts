@@ -90,9 +90,24 @@ async function createAndSend(p: {
     })
     .returning({ id: loyaltyOtps.id });
   const sent = await sendVerificationCode(p.phone, code);
-  if (!sent.ok) {
+  if (!sent.ok && sent.reason === "invalid_number") {
     await db.delete(loyaltyOtps).where(eq(loyaltyOtps.id, row.id));
-    return { status: sent.reason === "invalid_number" ? "invalid_number" : "send_failed" };
+    return { status: "invalid_number" };
+  }
+  if (!sent.ok) {
+    // Problema de la cuenta de WhatsApp (pago, plantilla…): no se deja al comensal sin puntos ni
+    // al personal sin poder canjear. Se sigue sin código, como si WhatsApp estuviera apagado.
+    logger.warn("loyalty.otp_fallback_no_whatsapp", { purpose: p.purpose, restaurantId: p.restaurantId });
+    if (p.purpose === "REDEEM") {
+      await db.delete(loyaltyOtps).where(eq(loyaltyOtps.id, row.id));
+      return { status: "not_required" };
+    }
+    // Ganar: un código ya verificado (se gasta una sola vez al guardar la respuesta).
+    await db
+      .update(loyaltyOtps)
+      .set({ codeHash: "sin-whatsapp", verifiedAt: new Date(), deliveryStatus: "fallback_no_whatsapp" })
+      .where(eq(loyaltyOtps.id, row.id));
+    return { status: "trusted", otpId: row.id };
   }
   await db
     .update(loyaltyOtps)

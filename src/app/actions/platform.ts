@@ -17,10 +17,12 @@ import { createInvite, createOrgInvite, inviteLink } from "@/lib/invites";
 import { logger } from "@/lib/logger";
 import { deleteOrganization, isProtectedOrgName } from "@/lib/orgs";
 import { passwordSchema } from "@/lib/password-rules";
+import { normalizePhone } from "@/lib/phone";
 import { countActivePlatformAdmins, getOrCreateInternalOrg } from "@/lib/platform";
 import { appUrl } from "@/lib/request";
 import { setAccent } from "@/lib/settings";
 import { ACCENT_PRESETS } from "@/lib/ui-theme";
+import { clearWhatsappBlock, ensureOtpTemplate, sendVerificationCode, whatsappLastError, whatsappMode } from "@/lib/whatsapp";
 
 export type LinkState = ActionState & { link?: string; expiresLabel?: string; emailed?: boolean };
 
@@ -300,6 +302,41 @@ export async function sendTestEmailAction(): Promise<ActionState> {
     ok: true,
     message: `Enviado a ${me.email}. Si no llega en un par de minutos, revisa el log del servidor (email.failed).`,
   };
+}
+
+const TEMPLATE_STATUS: Record<string, string> = {
+  APPROVED: "aprobada: ya se pueden mandar códigos",
+  PENDING: "en revisión de Meta (las de autenticación suelen tardar unos minutos)",
+  REJECTED: "rechazada por Meta",
+  PAUSED: "pausada por Meta",
+  DISABLED: "desactivada por Meta",
+};
+
+/** WhatsApp → "Revisar ahora": reintenta al momento y crea la plantilla si falta. */
+export async function checkWhatsappAction(): Promise<ActionState> {
+  await requirePlatformAdmin();
+  if (whatsappMode() !== "live") return { error: "Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en Railway." };
+  clearWhatsappBlock();
+  const t = await ensureOtpTemplate();
+  revalidatePath("/plataforma/conexiones");
+  if (t.state === "found") return { ok: true, message: `Plantilla ${TEMPLATE_STATUS[t.status] ?? t.status}.` };
+  if (t.state === "missing") return { error: "La plantilla no existe y Meta no dejó crearla." };
+  return { error: `Meta respondió: ${t.detail}` };
+}
+
+/** WhatsApp → "Mandar código de prueba" a un celular. */
+export async function sendWhatsappTestAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePlatformAdmin();
+  const phone = normalizePhone(String(fd.get("phone") ?? ""));
+  if (!phone) return { error: "Escribe un celular de 10 dígitos." };
+  if (whatsappMode() === "off") return { error: "Faltan WHATSAPP_TOKEN o WHATSAPP_PHONE_NUMBER_ID en Railway." };
+  clearWhatsappBlock();
+  const r = await sendVerificationCode(phone, "123456");
+  revalidatePath("/plataforma/conexiones");
+  if (r.ok) return { ok: true, message: `Mandado al ${phone} con el código 123456. Debe llegar en segundos.` };
+  if (r.reason === "invalid_number") return { error: "Ese número no tiene WhatsApp." };
+  const e = whatsappLastError();
+  return { error: `Meta no lo mandó${e ? ` (${e.code ?? "sin código"}): ${e.message}` : "."}` };
 }
 
 export async function testDatabaseAction(): Promise<ActionState> {
