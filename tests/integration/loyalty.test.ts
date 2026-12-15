@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { count, eq } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/responses/route";
 import { db } from "@/db";
 import * as s from "@/db/schema";
@@ -12,6 +12,9 @@ import { answersFor, createOrg, createRestaurantWithSurvey, createUser, resetDb,
 
 beforeEach(resetDb);
 afterAll(resetDb);
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const PHONE = "5512345678";
 
@@ -149,6 +152,8 @@ describe("ganar puntos al contestar", () => {
   });
 
   it("la API devuelve el resultado de los puntos al celular del comensal", async () => {
+    // La ruta limpia límites viejos al azar (1 de cada 100) con after(), que fuera de una petición real falla.
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const c = await chain();
     const res = await POST(
       new Request("http://x/api/responses", {
