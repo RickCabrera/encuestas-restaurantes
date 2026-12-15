@@ -62,7 +62,8 @@ export async function pcUpdateStatus(): Promise<PcUpdateStatus> {
   const file = requestFile();
   if (!isLocalMode() || !installed || !file) return { state: "none" };
   const available = await publishedVersion();
-  if (existsSync(file)) return { state: "requested", installed, available };
+  // turbopackIgnore: la ruta viene de una variable de entorno; sin esto el build empaqueta todo el proyecto.
+  if (existsSync(/*turbopackIgnore: true*/ file)) return { state: "requested", installed, available };
   if (available && isNewer(available, installed)) return { state: "available", installed, available };
   return { state: "none" };
 }
@@ -71,6 +72,6 @@ export async function pcUpdateStatus(): Promise<PcUpdateStatus> {
 export function requestPcUpdate() {
   const file = requestFile();
   if (!isLocalMode() || !file) throw new Error("Esta instalación no permite actualizar desde el panel.");
-  writeFileSync(file, new Date().toISOString());
+  writeFileSync(/*turbopackIgnore: true*/ file, new Date().toISOString());
   logger.info("pc.update_requested", { installed: process.env.APP_VERSION ?? null });
 }
