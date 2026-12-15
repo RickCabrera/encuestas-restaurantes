@@ -76,7 +76,7 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
         </EmptyState>
       ) : (
         <div className="panel overflow-x-auto">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>Tablet</th>
@@ -92,9 +92,13 @@ export default async function DevicesPage({ searchParams }: { searchParams: Prom
                 return (
                   <tr key={d.id}>
                     <td className="font-medium">{d.name}</td>
-                    <td>{d.restaurantName}</td>
-                    <td className={s.tone}>{s.label}</td>
-                    <td className="text-ink-soft">{d.tokenHash ? lastSeenLabel(d.lastSeenAt) : "—"}</td>
+                    <td data-label="Restaurante">{d.restaurantName}</td>
+                    <td data-label="Estado" className={s.tone}>
+                      {s.label}
+                    </td>
+                    <td data-label="Última conexión" className="text-ink-soft">
+                      {d.tokenHash ? lastSeenLabel(d.lastSeenAt) : "—"}
+                    </td>
                     <td className="text-right">
                       <DeviceRowActions id={d.id} name={d.name} paired={!!d.tokenHash} />
                     </td>

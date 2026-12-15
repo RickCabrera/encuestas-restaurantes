@@ -3,6 +3,7 @@
 import {
   BarChart3,
   ClipboardList,
+  Download,
   Gift,
   ListChecks,
   MessageSquareText,
@@ -36,19 +37,19 @@ export function Sidebar({
     {
       label: "Resultados",
       items: [
-        { href: "/admin", label: "Resumen", icon: BarChart3, exact: true },
-        { href: "/admin/responses", label: "Respuestas", icon: ListChecks },
+        { href: "/admin", label: "Resumen", icon: BarChart3, exact: true, tab: true },
+        { href: "/admin/responses", label: "Respuestas", icon: ListChecks, tab: true },
         { href: "/admin/comments", label: "Comentarios", icon: MessageSquareText },
       ],
     },
     {
       label: "Lealtad",
-      items: [{ href: "/admin/points", label: "Puntos", icon: Gift }],
+      items: [{ href: "/admin/points", label: "Puntos", icon: Gift, tab: true }],
     },
     {
       label: "Configuración",
       items: [
-        { href: "/admin/surveys", label: "Encuestas", icon: ClipboardList },
+        { href: "/admin/surveys", label: "Encuestas", icon: ClipboardList, tab: true },
         ...(isAdmin
           ? [
               { href: "/admin/restaurants", label: "Restaurantes", icon: Store },
@@ -57,6 +58,7 @@ export function Sidebar({
             ]
           : []),
         { href: "/admin/account", label: "Mi cuenta", icon: UserRound },
+        { href: "/admin/descargas", label: "Descargas", icon: Download },
       ],
     },
   ];

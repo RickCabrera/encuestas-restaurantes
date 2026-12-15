@@ -34,7 +34,7 @@ export function Modal({
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}
-      className="m-auto w-[min(520px,calc(100vw-32px))] rounded-[var(--radius-lg)] border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-ink/40"
+      className="sheet m-auto w-[min(520px,calc(100vw-32px))] rounded-[var(--radius-lg)] max-sm:mx-0 max-sm:mb-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:pb-[env(safe-area-inset-bottom)] border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-ink/40"
     >
       <div className="flex items-center justify-between border-b border-line-soft px-5 py-4">
         <h2 id={titleId} className="text-lg font-semibold">

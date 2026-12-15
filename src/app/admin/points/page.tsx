@@ -26,7 +26,7 @@ const KIND: Record<LoyaltyKind, { label: string; tone: "green" | "amber" | "neut
 
 function SearchForm({ value }: { value?: string }) {
   return (
-    <form method="get" action="/admin/points" className="flex flex-wrap items-end gap-3" role="search">
+    <form method="get" action="/admin/points" className="flex flex-wrap items-end gap-3 [&>label]:max-sm:flex-1" role="search">
       <label className="text-sm">
         <span className="mb-1 block text-ink-soft">Celular del comensal</span>
         <input
@@ -35,7 +35,7 @@ function SearchForm({ value }: { value?: string }) {
           inputMode="numeric"
           defaultValue={value}
           placeholder="55 1234 5678"
-          className="input w-56 tabular-nums"
+          className="input w-full tabular-nums sm:w-56"
           autoComplete="off"
           required
         />
@@ -116,7 +116,7 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
           </EmptyState>
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               <Stat value={n(member.balance)} label={`Puntos disponibles · ${formatPhone(member.phone)}`} tone="green" />
               <Stat value={n(member.earned)} label="Puntos ganados en total" />
               <Stat value={n(member.visits)} label="Encuestas con puntos" />
@@ -168,7 +168,7 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
 
             <Section title="Movimientos" className="mt-10">
               <div className="panel overflow-x-auto">
-                <table className="table">
+                <table className="table table-cards">
                   <thead>
                     <tr>
                       <th>Fecha</th>
@@ -182,15 +182,18 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
                     {member.history.map((h) => (
                       <tr key={h.id}>
                         <td className="whitespace-nowrap text-ink-soft">{formatDateTime(h.createdAt)}</td>
-                        <td>
+                        <td data-label="Tipo">
                           <Badge tone={KIND[h.kind].tone}>{KIND[h.kind].label}</Badge>
                         </td>
-                        <td>
+                        <td data-label="Detalle">
                           {h.kind === "EARN" ? "Contestó la encuesta" : h.kind === "REDEEM" ? h.rewardName : h.note}
                           {h.createdByName ? <span className="text-ink-faint"> · {h.createdByName}</span> : null}
                         </td>
-                        <td>{h.restaurantName}</td>
-                        <td className={`text-right font-medium tabular-nums ${h.points > 0 ? "text-basil-ink" : "text-chile"}`}>
+                        <td data-label="Sucursal">{h.restaurantName}</td>
+                        <td
+                          data-label="Puntos"
+                          className={`text-right font-medium tabular-nums ${h.points > 0 ? "text-basil-ink" : "text-chile"}`}
+                        >
                           {h.points > 0 ? "+" : ""}
                           {n(h.points)}
                         </td>
@@ -216,7 +219,7 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
         <SearchForm />
         <p className="hint">Busca al comensal por su celular para ver su saldo y canjear un premio.</p>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <Stat value={n(o.members)} label="Comensales con puntos" />
         <Stat value={n(o.earned30)} label="Puntos otorgados (30 días)" tone="green" />
         <Stat value={n(o.redemptions30)} label={`Canjes (30 días) · ${n(o.redeemed30)} pts`} tone="amber" />
@@ -227,7 +230,7 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
           <EmptyState title="Aún no hay movimientos">Aquí aparecerán los puntos ganados y canjeados.</EmptyState>
         ) : (
           <div className="panel overflow-x-auto">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>Fecha</th>
@@ -241,17 +244,20 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
                 {o.recent.map((h) => (
                   <tr key={h.id}>
                     <td className="whitespace-nowrap text-ink-soft">{formatDateTime(h.createdAt)}</td>
-                    <td>
+                    <td data-label="Celular">
                       <Link href={`/admin/points?tel=${h.phone}`} className="link tabular-nums">
                         {formatPhone(h.phone)}
                       </Link>
                     </td>
-                    <td>
+                    <td data-label="Tipo">
                       <Badge tone={KIND[h.kind].tone}>{KIND[h.kind].label}</Badge>
                       {h.rewardName ? <span className="ml-2 text-ink-soft">{h.rewardName}</span> : null}
                     </td>
-                    <td>{h.restaurantName}</td>
-                    <td className={`text-right font-medium tabular-nums ${h.points > 0 ? "text-basil-ink" : "text-chile"}`}>
+                    <td data-label="Sucursal">{h.restaurantName}</td>
+                    <td
+                      data-label="Puntos"
+                      className={`text-right font-medium tabular-nums ${h.points > 0 ? "text-basil-ink" : "text-chile"}`}
+                    >
                       {h.points > 0 ? "+" : ""}
                       {n(h.points)}
                     </td>

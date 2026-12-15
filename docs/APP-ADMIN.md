@@ -32,7 +32,7 @@ Los dos workflows corren solos con cada push a `main` que cambie su carpeta, y t
 git tag admin-v1.0.0 && git push origin admin-v1.0.0
 ```
 
-Para descargar: Actions → el workflow → la ejecución → **Artifacts**. Se guardan 90 días.
+Para descargar el APK: en el panel, **Más → Descargas** (en computadora, **Descargas** en el menú). Ahí están siempre las últimas versiones de la app de administradores, la de tablets y el instalador de PC. Salen de los releases públicos `admin-latest`, `tablet-latest` y `pc-latest`, que publica cada workflow desde `main`; si se abre desde la app de Android, dice además si la instalada está al día. Los demás archivos (`.aab`, `.ipa`) están en Actions → el workflow → la ejecución → **Artifacts** (90 días).
 
 Versiones: el nombre (`1.0.0`) sale del tag, o es `1.0.<número de corrida>` sin tag. El número de compilación es el número de corrida del workflow, así que siempre crece (las dos tiendas rechazan números repetidos).
 

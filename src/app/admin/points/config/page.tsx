@@ -76,7 +76,7 @@ export default async function PointsConfigPage() {
           </EmptyState>
         ) : (
           <div className="panel overflow-x-auto">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th className="min-w-[140px]">Premio</th>
@@ -92,8 +92,10 @@ export default async function PointsConfigPage() {
                       <p className="font-medium">{r.name}</p>
                       {r.description ? <p className="text-[13px] text-ink-soft">{r.description}</p> : null}
                     </td>
-                    <td className="text-right tabular-nums">{r.pointsCost.toLocaleString("es-MX")}</td>
-                    <td>{r.active ? <Badge tone="green">Activo</Badge> : <Badge>Desactivado</Badge>}</td>
+                    <td data-label="Puntos" className="text-right tabular-nums">
+                      {r.pointsCost.toLocaleString("es-MX")}
+                    </td>
+                    <td data-label="Estado">{r.active ? <Badge tone="green">Activo</Badge> : <Badge>Desactivado</Badge>}</td>
                     <td className="text-right">
                       <RewardRowActions
                         reward={{

@@ -24,7 +24,7 @@ export function SurveyPointsForm({
       {state.error ? <Notice tone="red">{state.error}</Notice> : null}
       {state.ok ? <Notice tone="green">{state.message}</Notice> : null}
       <div className="panel overflow-x-auto">
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>Sucursal</th>
@@ -41,7 +41,7 @@ export function SurveyPointsForm({
                   </label>
                   {!b.active ? <span className="ml-2 text-[13px] text-ink-faint">(inactivo)</span> : null}
                 </td>
-                <td>
+                <td data-label="Puntos por encuesta">
                   <input
                     id={`points-${b.id}`}
                     name={`points:${b.id}`}
@@ -53,7 +53,7 @@ export function SurveyPointsForm({
                     className="input w-32 tabular-nums"
                   />
                 </td>
-                <td>
+                <td data-label="Veces por día">
                   <input
                     id={`perday-${b.id}`}
                     name={`perday:${b.id}`}

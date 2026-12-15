@@ -51,7 +51,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
         </div>
       ) : null}
       <div className="panel overflow-x-auto">
-        <table className="table">
+        <table className="table table-cards">
           <thead>
             <tr>
               <th>Nombre</th>
@@ -71,12 +71,12 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                   </Link>
                   <div className="text-[13px] text-ink-faint">{u.email}</div>
                 </td>
-                <td>{u.role === "ADMIN" ? "Administrador" : "Gerente"}</td>
-                <td className="max-w-[280px]">
+                <td data-label="Rol">{u.role === "ADMIN" ? "Administrador" : "Gerente"}</td>
+                <td data-label="Restaurantes" className="max-w-[280px]">
                   {u.role === "ADMIN" ? "Todos" : u.restaurants.map((r) => r.restaurant.name).join(", ") || "—"}
                 </td>
-                <td>{u.notifyLowScores ? "Calificaciones bajas" : "—"}</td>
-                <td>{u.active ? <Badge tone="green">Activo</Badge> : <Badge>Desactivado</Badge>}</td>
+                <td data-label="Alertas">{u.notifyLowScores ? "Calificaciones bajas" : "—"}</td>
+                <td data-label="Estado">{u.active ? <Badge tone="green">Activo</Badge> : <Badge>Desactivado</Badge>}</td>
                 <td className="text-right">
                   {u.id !== me.id ? (
                     <form action={setUserActiveAction.bind(null, u.id, !u.active)}>
@@ -112,7 +112,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
             invitación y genera otra.
           </p>
           <div className="panel overflow-x-auto">
-            <table className="table">
+            <table className="table table-cards">
               <thead>
                 <tr>
                   <th>Rol</th>
@@ -126,13 +126,17 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 {invites.map((inv) => (
                   <tr key={inv.id}>
                     <td>{inv.role === "ADMIN" ? "Administrador" : "Gerente"}</td>
-                    <td className="max-w-[280px]">
+                    <td data-label="Restaurantes" className="max-w-[280px]">
                       {inv.role === "ADMIN"
                         ? "Todos"
                         : inv.restaurantIds.map((id) => restaurantName.get(id) ?? "(eliminado)").join(", ") || "—"}
                     </td>
-                    <td className="whitespace-nowrap">{formatDateTime(inv.createdAt)}</td>
-                    <td className="whitespace-nowrap">{formatDateTime(inv.expiresAt)}</td>
+                    <td data-label="Creada" className="whitespace-nowrap">
+                      {formatDateTime(inv.createdAt)}
+                    </td>
+                    <td data-label="Vence" className="whitespace-nowrap">
+                      {formatDateTime(inv.expiresAt)}
+                    </td>
                     <td className="text-right">
                       <form action={cancelInviteAction.bind(null, inv.id)}>
                         <ConfirmSubmit variant="ghost" size="sm" message="¿Cancelar esta invitación? Su enlace dejará de servir.">

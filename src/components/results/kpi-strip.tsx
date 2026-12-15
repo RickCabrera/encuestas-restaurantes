@@ -60,7 +60,7 @@ export function KpiStrip({ cur, prev }: { cur: MetricSummary; prev: MetricSummar
       className="grid grid-cols-2 gap-px overflow-hidden rounded-[var(--radius-md)] border border-line bg-line-soft sm:grid-cols-3 xl:grid-cols-6"
     >
       {items.map((k) => (
-        <div key={k.label} className="bg-surface px-5 py-5">
+        <div key={k.label} className="bg-surface px-4 py-4 sm:px-5 sm:py-5">
           <p className="text-[13px] text-ink-soft">{k.label}</p>
           <p className="mt-1 font-display text-[32px] leading-none font-semibold tabular-nums">
             {k.value}

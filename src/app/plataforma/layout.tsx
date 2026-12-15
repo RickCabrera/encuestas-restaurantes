@@ -21,7 +21,9 @@ export default async function PlatformLayout({ children }: { children: React.Rea
         clientPanel={user.organizationInternal ? null : user.organizationName}
         theme={theme}
       />
-      <main className="mx-auto w-full max-w-[1040px] min-w-0 px-5 py-8 lg:px-10 lg:py-12">{children}</main>
+      <main className="mx-auto w-full max-w-[1040px] min-w-0 px-4 pt-5 pb-[calc(6.5rem+env(safe-area-inset-bottom))] sm:px-5 lg:px-10 lg:py-12">
+        {children}
+      </main>
     </div>
   );
 }
