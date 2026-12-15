@@ -72,7 +72,7 @@ function Grant-ServiceStart([string]$Id) {
 }
 
 function Initialize-Folders {
-  foreach ($dir in @($DataDir, $PgData, $BackupDir, $LogDir, (Join-Path $LogDir 'postgres'), $SecretDir, $PublicDir)) {
+  foreach ($dir in @($DataDir, $PgData, $BackupDir, $LogDir, (Join-Path $LogDir 'postgres'), $SecretDir, $PublicDir, $RequestDir)) {
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
   }
   # La carpeta de datos (con backups\, secretos\, .env y la página "Listo") solo la leen
@@ -81,6 +81,8 @@ function Initialize-Folders {
   Set-Acl-Grant $PgData @("${SidNetworkService}:(OI)(CI)F")
   Set-Acl-Grant $LogDir @("${SidNetworkService}:(OI)(CI)M", "${SidLocalService}:(OI)(CI)M")
   Set-Acl-Grant $PublicDir @("${SidUsers}:(OI)(CI)R")
+  # El panel deja aquí la solicitud de "Actualizar ahora" (solo eso: no ve nada más de $DataDir).
+  Set-Acl-Grant $RequestDir @("${SidLocalService}:(OI)(CI)M")
 }
 
 function Initialize-EnvFile([bool]$Fresh) {
@@ -191,6 +193,7 @@ function Register-Services($Values) {
       '  <env name="NODE_ENV" value="production"/>',
       '  <env name="APP_MODE" value="local"/>',
       "  <env name=`"APP_VERSION`" value=`"$Version`"/>",
+      "  <env name=`"UPDATE_REQUEST_FILE`" value=`"$UpdateRequestFile`"/>",
       "  <env name=`"PORT`" value=`"$AppPort`"/>",
       '  <env name="HOSTNAME" value="0.0.0.0"/>',
       '  <env name="NEXT_TELEMETRY_DISABLED" value="1"/>',
@@ -236,6 +239,18 @@ function Register-UpdateTask {
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
   $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
   Register-ScheduledTask -TaskName $UpdateTask -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Force | Out-Null
+}
+
+# "Actualizar ahora" desde el panel: cada minuto revisa si el panel dejó la solicitud. Sin
+# solicitud termina en el acto, sin red ni bitácora.
+function Register-UpdateNowTask {
+  $actual = Get-ScheduledTask -TaskName $UpdateNowTask -ErrorAction SilentlyContinue
+  if ($actual -and $actual.State -eq 'Running') { return }
+  $action = New-ScheduledTaskAction -Execute $PowerShellExe -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'actualizador.ps1')`" -SiSePidio"
+  $trigger = New-ScheduledTaskTrigger -Once -At ([datetime]::Now.AddMinutes(1)) -RepetitionInterval (New-TimeSpan -Minutes 1)
+  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+  $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+  Register-ScheduledTask -TaskName $UpdateNowTask -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 }
 
 try {
@@ -297,6 +312,7 @@ try {
   Register-Firewall
   Register-BackupTask
   Register-UpdateTask
+  Register-UpdateNowTask
   Disable-AcSleep
 
   # Ya no hay enlace de alta: las cadenas vienen de la nube y se entra con la cuenta del negocio.

@@ -24,6 +24,9 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-24.04
+    # Publicar el release tablet-latest (solo desde main): de ahí se actualizan solas las tablets.
+    permissions:
+      contents: write
     timeout-minutes: 20
     defaults:
       run:
@@ -88,6 +91,43 @@ jobs:
           path: android-tablet/dist/
           if-no-files-found: error
           retention-days: 90
+
+      # Actualización automática de las tablets (AppUpdater.kt): solo desde main.
+      - name: Preparar publicación (version.json)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          sha=$(sha256sum "dist/$APK_NAME" | cut -d' ' -f1)
+          name=$(echo "$APK_NAME" | sed -E 's/^cuentanos-tablet-(.*)-[0-9]+\.apk$/\1/')
+          mkdir -p publicar
+          cp "dist/$APK_NAME" publicar/
+          jq -n --argjson code "$VERSION_CODE" --arg name "$name" --arg archivo "$APK_NAME" --arg sha "$sha" --arg commit "$GITHUB_SHA" \
+            '{versionCode: $code, versionName: $name, archivo: $archivo, sha256: $sha, commit: $commit}' > publicar/version.json
+          cat publicar/version.json
+
+      - name: Publicar en el release tablet-latest
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tablet-latest
+          name: App de la tablet más reciente
+          make_latest: false
+          body: |
+            APK de Cuéntanos Tablet compilado desde main. Las tablets con esta función ya instalada se actualizan solas
+            (con bloqueo total, de madrugada; sin él, desde el menú de la app). Ver docs/TABLET-APK.md.
+            Para instalar en una tablet nueva: descarga el cuentanos-tablet-*.apk de abajo.
+          files: |
+            android-tablet/publicar/*
+
+      - name: Quitar APK anteriores del release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in $(gh release view tablet-latest --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); do
+            if [[ "$n" == cuentanos-tablet-*.apk && "$n" != "$APK_NAME" ]]; then
+              gh release delete-asset tablet-latest "$n" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done
 
       - name: Borrar keystore
         if: always()

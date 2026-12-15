@@ -32,6 +32,11 @@ $AppService = 'SobremesaEncuestasApp'
 $FirewallRule = 'SobremesaEncuestas-HTTP'
 $BackupTask = 'Cuéntanos - Respaldo diario'
 $UpdateTask = 'Cuéntanos - Actualización'
+# "Actualizar ahora" del panel: el panel (cuenta limitada) deja un archivo en $RequestDir y esta
+# tarea (SYSTEM, cada minuto) lo ve y corre el actualizador en ese momento.
+$UpdateNowTask = 'Cuéntanos - Actualizar ahora'
+$RequestDir = Join-Path $DataDir 'pedidos'
+$UpdateRequestFile = Join-Path $RequestDir 'actualizar-ahora.flag'
 
 $PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)

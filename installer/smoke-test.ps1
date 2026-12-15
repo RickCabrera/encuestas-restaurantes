@@ -272,6 +272,28 @@ try {
   Check ((Invoke-Actualizador '99.0.0' ('0' * 64)) -eq 1) 'SHA-256 incorrecto: el actualizador se niega'
   Check ((Get-Content $bitacoraUpd -Raw) -match 'no coincide') 'SHA-256 incorrecto: queda en la bitacora'
   Check ((Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:3000/api/health').StatusCode -eq 200) 'Con SHA-256 incorrecto la app sigue arriba'
+
+  # "Actualizar ahora" del panel: tarea de cada minuto + carpeta donde el panel deja la solicitud.
+  $tareaYa = Get-ScheduledTask -TaskName "$Nombre - Actualizar ahora"
+  Check ($tareaYa.Principal.UserId -eq 'SYSTEM') 'Tarea Actualizar ahora: corre como SYSTEM'
+  Check ($tareaYa.Triggers[0].Repetition.Interval -eq 'PT1M') 'Tarea Actualizar ahora: revisa cada minuto'
+  $pedidos = Join-Path $Data 'pedidos'
+  $acl = (Get-Acl $pedidos).Access | Where-Object { $_.IdentityReference.Value -match 'LOCAL SERVICE' -and $_.FileSystemRights -match 'Modify' }
+  Check ([bool]$acl) 'El panel (LocalService) puede dejar la solicitud en pedidos\'
+  $xmlApp = Get-ChildItem -Path $App -Recurse -Filter 'SobremesaEncuestasApp.xml' -ErrorAction SilentlyContinue | Select-Object -First 1
+  Check ($xmlApp -and ((Get-Content $xmlApp.FullName -Raw) -match 'UPDATE_REQUEST_FILE')) 'El servicio le dice al panel donde dejar la solicitud'
+  # Mientras se prueba, que la tarea real no tome la solicitud (iria a GitHub).
+  Disable-ScheduledTask -TaskName "$Nombre - Actualizar ahora" | Out-Null
+  [ordered]@{ version = $Version; archivo = $nombreSetup; sha256 = $shaSetup } | ConvertTo-Json | Set-Content -Path $manifiesto -Encoding ASCII
+  $antes = (Get-Item $bitacoraUpd).Length
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $actualizador -Manifiesto $manifiesto -SiSePidio | Out-Host
+  Check ($LASTEXITCODE -eq 0 -and (Get-Item $bitacoraUpd).Length -eq $antes) 'Sin solicitud: la tarea de cada minuto no hace nada'
+  $solicitud = Join-Path $pedidos 'actualizar-ahora.flag'
+  Set-Content -Path $solicitud -Value 'prueba' -Encoding ASCII
+  & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $actualizador -Manifiesto $manifiesto -SiSePidio | Out-Host
+  Check ($LASTEXITCODE -eq 0 -and -not (Test-Path $solicitud)) 'Con solicitud: el actualizador corre y la quita'
+  Check ((Get-Content $bitacoraUpd -Raw) -match 'Actualizar ahora') 'La solicitud queda en la bitacora'
+  Enable-ScheduledTask -TaskName "$Nombre - Actualizar ahora" | Out-Null
   Check ((Invoke-Actualizador '99.0.0' $shaSetup) -eq 0) 'Version nueva: el actualizador instala en silencio'
   Check-Running $true
   Check ((Invoke-Sql 'select nota from zz_prueba_humo') -eq 'sigo aqui') 'La actualizacion automatica conserva los datos'

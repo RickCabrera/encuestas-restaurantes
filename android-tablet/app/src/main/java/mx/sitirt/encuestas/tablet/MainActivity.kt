@@ -20,6 +20,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
@@ -47,6 +48,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.net.Inet4Address
+import java.util.Calendar
 import java.util.concurrent.Executors
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -95,6 +97,12 @@ class MainActivity : Activity() {
     // Dirección nueva encontrada, esperando a que nadie esté usando la tablet para cambiarse.
     private var relocateTo: String? = null
     private val relocateWhenIdle = Runnable { tryRelocate() }
+
+    // ── Actualización de la app (AppUpdater) ──
+    private val updateCheck = Runnable { checkUpdate(manual = false) }
+    private var updating = false
+    // Versión nueva encontrada (se muestra en el menú).
+    private var availableUpdate: AppUpdater.Info? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -145,6 +153,8 @@ class MainActivity : Activity() {
         resumed = true
         handler.removeCallbacks(watchdog)
         handler.postDelayed(watchdog, FIRST_WATCH_MS)
+        handler.removeCallbacks(updateCheck)
+        handler.postDelayed(updateCheck, FIRST_UPDATE_CHECK_MS)
         if (server != loadedServer) loadKiosk()
         // Al volver a primer plano: que la página confirme con el servidor que sigue vinculada.
         else if (pageReady) web.evaluateJavascript(CHECK_PAIRING, null)
@@ -153,6 +163,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         resumed = false
         handler.removeCallbacks(watchdog)
+        handler.removeCallbacks(updateCheck)
         capturePin()
         web.onPause()
         // Sin esto las cookies recientes pueden perderse si Android mata la app.
@@ -511,7 +522,8 @@ class MainActivity : Activity() {
         val pinned = isPinned()
         content.addView(TextView(this).apply {
             text = getString(R.string.menu_server, server) + "\n" +
-                getString(R.string.version_label, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+                getString(R.string.version_label, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) +
+                (availableUpdate?.let { "\n" + getString(R.string.update_available, it.versionName, it.versionCode) } ?: "")
             textSize = 16f
             setTextColor(getColor(R.color.ink_soft))
             setPadding(0, 0, 0, dp(12))
@@ -558,6 +570,7 @@ class MainActivity : Activity() {
                 Intent(this, SetupActivity::class.java).putExtra(SetupActivity.EXTRA_PENDING, pendingResponses),
             )
         }
+        option(R.string.menu_update) { checkUpdate(manual = true) }
         if (paired || ServerConfig.pin(this) != null) option(R.string.menu_unpair, ::unpairTablet)
         if (owner) {
             option(R.string.menu_remove_owner, ::confirmRemoveOwner)
@@ -584,6 +597,70 @@ class MainActivity : Activity() {
         // Que el menú no se quede abierto frente al siguiente comensal.
         handler.removeCallbacks(closeDialog)
         handler.postDelayed(closeDialog, DIALOG_TIMEOUT_MS)
+    }
+
+    // ───────── Actualización de la app ─────────
+
+    /**
+     * Revisa si hay versión nueva. Sola (cada pocas horas): con bloqueo total la instala de
+     * madrugada sin que nadie toque nada; sin bloqueo total solo la anota para el menú, porque
+     * Android pediría confirmarla en pantalla. Desde el menú: la instala en ese momento.
+     */
+    private fun checkUpdate(manual: Boolean) {
+        handler.removeCallbacks(updateCheck)
+        if (updating) return
+        background.execute {
+            val info = AppUpdater.check()
+            handler.post {
+                availableUpdate = info
+                if (resumed) handler.postDelayed(updateCheck, if (quietHour()) QUIET_UPDATE_CHECK_MS else UPDATE_CHECK_MS)
+                when {
+                    manual && info == null -> Toast.makeText(this, R.string.update_none, Toast.LENGTH_LONG).show()
+                    manual -> startUpdate(info!!)
+                    info != null && isDeviceOwner() && quietHour() && idleFor(IDLE_BEFORE_UPDATE_MS) && !migrating ->
+                        startUpdate(info)
+                }
+            }
+        }
+    }
+
+    private fun quietHour(): Boolean = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) in 2..4
+
+    private fun idleFor(ms: Long) = SystemClock.uptimeMillis() - lastTouchAt >= ms
+
+    private fun startUpdate(info: AppUpdater.Info) {
+        if (updating) return
+        if (!isDeviceOwner() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            // Android pide una vez permitir que esta app instale actualizaciones.
+            Toast.makeText(this, R.string.update_allow, Toast.LENGTH_LONG).show()
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                )
+            } catch (_: Exception) {
+            }
+            return
+        }
+        updating = true
+        Toast.makeText(this, R.string.update_downloading, Toast.LENGTH_SHORT).show()
+        background.execute {
+            val apk = AppUpdater.download(this, info)
+            handler.post {
+                if (apk == null) {
+                    updating = false
+                    Toast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                // Que no se pierda nada de la página: Android cierra la app al reemplazarla.
+                CookieManager.getInstance().flush()
+                try {
+                    AppUpdater.install(this, apk)
+                } catch (_: Exception) {
+                    updating = false
+                    Toast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
 
     // ───────── Modo kiosko ─────────
@@ -855,6 +932,11 @@ class MainActivity : Activity() {
         const val MAX_MIGRATION_FAILURES = 3
         const val MIGRATION_RETRY_MS = 3000L
         const val BLANK_URL = "about:blank"
+        // Actualización de la app.
+        const val FIRST_UPDATE_CHECK_MS = 60_000L
+        const val UPDATE_CHECK_MS = 3 * 60 * 60_000L
+        const val QUIET_UPDATE_CHECK_MS = 20 * 60_000L
+        const val IDLE_BEFORE_UPDATE_MS = 5 * 60_000L
 
         /** Funciones que la página del kiosko le deja a la app (src/components/kiosk/kiosk-app.tsx). */
         const val CHECK_PAIRING = "window.sobremesaKiosk && window.sobremesaKiosk.check()"

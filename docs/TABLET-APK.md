@@ -110,6 +110,16 @@ La segunda hace los dos gestos (menú del personal y menú de la app) con la pan
 
 Instala el APK nuevo encima del anterior. Se conservan el servidor, la vinculación y las respuestas pendientes de enviar.
 
+## Actualización automática de la app
+
+Desde la versión que trae esta función, **la tablet se actualiza sola**; solo hay que instalar a mano esa primera vez.
+
+- El workflow **APK tablet** publica cada APK de `main` en el release público [`tablet-latest`](https://github.com/RickCabrera/encuestas-restaurantes/releases/tag/tablet-latest), con su `version.json` (`versionCode`, `archivo`, `sha256`).
+- La app lo revisa al abrir y cada 3 horas. Si hay un `versionCode` mayor, descarga el APK, comprueba su SHA-256 (y Android, que venga firmado con la misma llave) y lo instala.
+- **Con bloqueo total (device owner):** se instala sola, sin que nadie toque nada, de 2:00 a 5:00 y solo si nadie ha tocado la tablet en 5 minutos. Al terminar, la encuesta vuelve a abrirse sola. Las respuestas pendientes no se pierden.
+- **Sin bloqueo total:** Android exige confirmar cada instalación en pantalla, así que no se instala sola (para no sacar avisos frente a los clientes). En el **menú de la app** aparece "Hay una versión nueva" y la opción **Buscar e instalar actualización**. La primera vez Android pide permitir que la app instale sus actualizaciones: si la pantalla está fijada, desbloquéala antes.
+- En cualquier tablet, **Buscar e instalar actualización** la instala en ese momento.
+
 ## 4. Uso diario
 
 - **Menú del personal** (el de siempre): esquina superior izquierda, 3 segundos, con el PIN del restaurante. Actualiza la encuesta, envía pendientes o desvincula la tablet.

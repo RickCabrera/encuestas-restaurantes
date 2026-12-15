@@ -7,6 +7,9 @@ plugins {
 // Sin ellas (compilación local) sale un APK release sin firmar; para probar usa assembleDebug.
 val keystoreFile: String? = System.getenv("ANDROID_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
 
+val updateManifest: String = System.getenv("TABLET_UPDATE_MANIFEST_URL")?.takeIf { it.isNotBlank() }
+    ?: "https://github.com/RickCabrera/encuestas-restaurantes/releases/download/tablet-latest/version.json"
+
 // Servidor predeterminado: la nube de Cuéntanos. La tablet se conecta ahí sola al instalarla;
 // una PC del restaurante solo se usa si alguien la escribe en "Cambiar servidor".
 val defaultServer: String =
@@ -24,6 +27,8 @@ android {
         versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "DEFAULT_SERVER", "\"$defaultServer\"")
+        // De aquí se actualiza sola la app (AppUpdater); lo publica el workflow "APK tablet" desde main.
+        buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifest\"")
     }
 
     signingConfigs {

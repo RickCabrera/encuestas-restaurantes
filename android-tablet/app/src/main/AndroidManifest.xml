@@ -3,6 +3,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Para actualizarse sola (AppUpdater). Con "device owner" no hace falta confirmar nada. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- usesCleartextTraffic: el servidor puede estar en la red local por http. -->
     <application
@@ -36,6 +38,18 @@
             android:name=".SetupActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- Actualización de la app: resultado de la instalación y reabrir la encuesta al terminar. -->
+        <receiver
+            android:name=".AppUpdater$UpdateResultReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".AppUpdater$ReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Solo se usa si la tablet se registra como "device owner" (bloqueo total, opcional). -->
         <receiver

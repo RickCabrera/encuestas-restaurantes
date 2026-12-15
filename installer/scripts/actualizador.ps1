@@ -23,7 +23,9 @@ param(
   # Para pruebas: dónde están los Setup.exe (por omisión, junto a version.json).
   [string]$Origen = '',
   # Instalar a cualquier hora (a mano o en la prueba de humo).
-  [switch]$Forzar
+  [switch]$Forzar,
+  # Lo usa la tarea "Actualizar ahora" (cada minuto): solo hace algo si el panel dejó la solicitud.
+  [switch]$SiSePidio
 )
 
 . (Join-Path $PSScriptRoot 'common.ps1')
@@ -74,6 +76,14 @@ function Convertir-Version([string]$Texto) {
   $v = $null
   if ([version]::TryParse(($Texto -replace '^v', '').Trim(), [ref]$v)) { return $v }
   return $null
+}
+
+# Sin solicitud del panel, la tarea de cada minuto termina aquí: sin red ni bitácora.
+if ($SiSePidio) {
+  if (-not (Test-Path $UpdateRequestFile)) { exit 0 }
+  Remove-Item -Path $UpdateRequestFile -Force -ErrorAction SilentlyContinue
+  $Forzar = $true
+  Write-Log 'Se pidió "Actualizar ahora" desde el panel.' 'actualizador.log'
 }
 
 $candadoAbierto = $null

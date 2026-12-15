@@ -148,6 +148,7 @@ Desde la versión que trae el actualizador, **cada PC se actualiza sola de madru
 - Si una versión falla dos veces en una PC, no la vuelve a intentar: espera a la siguiente. Si el Setup falla, intenta dejar arriba los servicios.
 - Bitácora: `C:\ProgramData\SobremesaEncuestas\logs\actualizador.log` (y `setup-<versión>.log`). Estado: `actualizador-estado.json`.
 - **Desactivarla en una PC:** crea el archivo vacío `C:\ProgramData\SobremesaEncuestas\no-actualizar.flag`. Para actualizar en ese momento, a cualquier hora (como administrador): `powershell -ExecutionPolicy Bypass -File "C:\Program Files\Cuentanos\tools\actualizador.ps1" -Forzar`.
+- **Actualizar ahora desde el panel:** cuando hay una versión nueva, el administrador ve en el panel de la PC el aviso con el botón **Actualizar ahora**. Lo instala en ese momento (el sistema se detiene uno o dos minutos; las tablets guardan las respuestas y las envían al volver). Cómo funciona: el panel corre con una cuenta limitada y no puede instalar, así que deja el archivo `C:\ProgramData\SobremesaEncuestas\pedidos\actualizar-ahora.flag`; la tarea **Cuéntanos - Actualizar ahora** (SYSTEM, cada minuto) lo ve, lo borra y corre el actualizador con `-Forzar`. Sin ese archivo la tarea termina en el acto, sin red ni bitácora. Con `no-actualizar.flag` tampoco instala.
 - Los tags `pc-v*` no se publican en `pc-latest`: su versión quedaría por encima de las de `main` y las PC dejarían de actualizarse.
 
 ## Actualizar a una versión nueva

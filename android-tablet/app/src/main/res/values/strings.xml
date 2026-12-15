@@ -51,6 +51,12 @@
     <string name="unlock_manual">Android no dejó desfijar desde la app. Usa el gesto de Android para desfijar.</string>
     <string name="menu_remove_owner">Quitar el bloqueo total</string>
     <string name="menu_close">Cerrar</string>
+    <string name="menu_update">Buscar e instalar actualización</string>
+    <string name="update_available">Hay una versión nueva: %1$s (%2$d)</string>
+    <string name="update_none">Ya tienes la versión más reciente (o no hay internet).</string>
+    <string name="update_downloading">Descargando la actualización…</string>
+    <string name="update_failed">No se pudo instalar la actualización. Intenta más tarde.</string>
+    <string name="update_allow">Android pide permitir una vez que Cuéntanos Tablet instale sus actualizaciones. Si la tablet está bloqueada, desbloquéala primero.</string>
     <string name="remove_owner_title">¿Quitar el bloqueo total?</string>
     <string name="remove_owner_message">La app deja de ser administradora del dispositivo y la tablet vuelve a funcionar como una tablet normal. Para activarlo de nuevo hay que repetir la instalación con restablecimiento de fábrica.</string>
     <string name="remove_owner_confirm">Quitar bloqueo</string>

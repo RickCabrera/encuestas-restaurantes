@@ -5,12 +5,14 @@ import { acknowledgeLocalAddressAction } from "@/app/actions/local-address";
 import { Notice } from "@/components/ui/primitives";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { isLocalMode } from "@/lib/app-mode";
+import { updatePcNowAction } from "@/app/actions/pc-update";
 import { syncNowAction } from "@/app/actions/sync";
 import { db } from "@/db";
 import { organizations, orgLicenses } from "@/db/schema";
 import { requireClientUser } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { RESTAURANT_COOKIE } from "@/lib/filters";
+import { pcUpdateStatus } from "@/lib/pc-update";
 import { listAccessibleRestaurants } from "@/lib/queries/restaurants";
 import { changedLocalAddress } from "@/lib/request";
 import { THEME_COOKIE } from "@/lib/ui-theme";
@@ -22,6 +24,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const restaurants = await listAccessibleRestaurants(user);
   const selected = (await cookies()).get(RESTAURANT_COOKIE)?.value ?? "all";
   const ipChange = user.role === "ADMIN" ? await changedLocalAddress() : null;
+  const pcUpdate = user.role === "ADMIN" ? await pcUpdateStatus() : ({ state: "none" } as const);
   const localOnly =
     !isLocalMode() &&
     (await db.query.organizations.findFirst({ where: eq(organizations.id, user.organizationId), columns: { pcMode: true } }))
@@ -59,6 +62,31 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <Notice tone="amber">
                 <strong>Tu negocio usa Cuéntanos instalado en tu PC.</strong> Sus restaurantes, encuestas y respuestas viven en
                 esa PC, así que aquí en la web no se ven. Ábrelo desde el acceso directo de Cuéntanos en tu PC.
+              </Notice>
+            </div>
+          ) : null}
+          {pcUpdate.state === "available" ? (
+            <div className="mb-6">
+              <Notice tone="neutral">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <p className="min-w-0 flex-1">
+                    <strong>Hay una versión nueva de Cuéntanos ({pcUpdate.available}).</strong> Tienes la {pcUpdate.installed}. Se
+                    instala sola de madrugada; si la quieres ya, el sistema se detiene uno o dos minutos mientras se instala (las
+                    tablets guardan las respuestas y las envían al volver).
+                  </p>
+                  <form action={updatePcNowAction}>
+                    <SubmitButton variant="secondary" size="sm" pendingText="Pidiendo…">
+                      Actualizar ahora
+                    </SubmitButton>
+                  </form>
+                </div>
+              </Notice>
+            </div>
+          ) : pcUpdate.state === "requested" ? (
+            <div className="mb-6">
+              <Notice tone="amber">
+                <strong>Actualizando Cuéntanos{pcUpdate.available ? ` a la versión ${pcUpdate.available}` : ""}.</strong> Empieza
+                en menos de un minuto; el panel deja de responder uno o dos minutos y vuelve solo. Recarga la página después.
               </Notice>
             </div>
           ) : null}
