@@ -13,6 +13,8 @@ export type RunnerSurvey = {
   questions: RunnerQuestion[];
   /** Puntos que gana el comensal si deja su celular al final. 0 o ausente: no se piden. */
   loyaltyPoints?: number;
+  /** Veces al día que un mismo celular puede ganar puntos en esta sucursal (ausente: 1). */
+  loyaltyEarnsPerDay?: number;
 };
 
 export type RunnerRestaurant = {

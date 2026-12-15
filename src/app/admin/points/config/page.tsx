@@ -5,7 +5,7 @@ import { restaurants } from "@/db/schema";
 import { Badge, EmptyState, Notice, PageHeader, Section } from "@/components/ui/primitives";
 import { requireAdmin } from "@/lib/auth";
 import { restaurantScope } from "@/lib/authz";
-import { listRewards, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
+import { listRewards, MAX_EARNS_PER_DAY, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
 import { AddReward, RewardRowActions, SurveyPointsForm } from "./config-forms";
 
@@ -14,7 +14,13 @@ export const metadata = { title: "Premios y configuración de puntos" };
 export default async function PointsConfigPage() {
   const admin = await requireAdmin();
   const branches = await db
-    .select({ id: restaurants.id, name: restaurants.name, loyaltyPoints: restaurants.loyaltyPoints, active: restaurants.active })
+    .select({
+      id: restaurants.id,
+      name: restaurants.name,
+      loyaltyPoints: restaurants.loyaltyPoints,
+      loyaltyEarnsPerDay: restaurants.loyaltyEarnsPerDay,
+      active: restaurants.active,
+    })
     .from(restaurants)
     .where(and(eq(restaurants.organizationId, admin.organizationId), restaurantScope(admin, restaurants.id)))
     .orderBy(asc(restaurants.name));
@@ -49,12 +55,12 @@ export default async function PointsConfigPage() {
         title="Puntos por encuesta"
         description={`Cuántos puntos gana el comensal al contestar en cada sucursal (máximo ${MAX_POINTS_PER_SURVEY.toLocaleString(
           "es-MX",
-        )}). Con 0 la encuesta no pide el celular. Se dan una vez al día por celular y sucursal.`}
+        )}). Con 0 la encuesta no pide el celular. En "Veces por día" eliges cuántas veces al día puede ganar puntos un mismo celular en esa sucursal (1 = una vez al día).`}
       >
         {branches.length === 0 ? (
           <EmptyState title="Aún no hay restaurantes" />
         ) : (
-          <SurveyPointsForm branches={branches} max={MAX_POINTS_PER_SURVEY} />
+          <SurveyPointsForm branches={branches} max={MAX_POINTS_PER_SURVEY} maxPerDay={MAX_EARNS_PER_DAY} />
         )}
       </Section>
 

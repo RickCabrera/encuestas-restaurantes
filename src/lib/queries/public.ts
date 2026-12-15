@@ -22,7 +22,7 @@ export async function getActiveRunnerSurvey(restaurantId: string): Promise<Runne
     where: and(eq(surveys.restaurantId, restaurantId), eq(surveys.status, "ACTIVE")),
     with: {
       questions: { orderBy: (q, { asc }) => asc(q.position) },
-      restaurant: { columns: { loyaltyPoints: true } },
+      restaurant: { columns: { loyaltyPoints: true, loyaltyEarnsPerDay: true } },
     },
   });
   if (!s || s.questions.length === 0) return null;
@@ -31,6 +31,7 @@ export async function getActiveRunnerSurvey(restaurantId: string): Promise<Runne
     welcomeText: s.welcomeText,
     closingText: s.closingText,
     loyaltyPoints: s.restaurant.loyaltyPoints,
+    loyaltyEarnsPerDay: s.restaurant.loyaltyEarnsPerDay,
     questions: s.questions.map((q) => ({ id: q.id, type: q.type, text: q.text, required: q.required, options: q.options })),
   };
 }

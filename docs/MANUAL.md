@@ -103,7 +103,7 @@ En la ficha de cada restaurante:
 Los comensales pueden ganar puntos al contestar la encuesta (QR o tablet). Al final se les pregunta su celular; es opcional y pueden enviar sin él.
 
 - **Activarlo:** en **Puntos → Premios y configuración**, escribe cuántos puntos da cada sucursal por encuesta. Con 0 la encuesta no pide el celular. Las tablets lo toman en cerca de un minuto.
-- **Límite:** un celular gana puntos una vez al día por sucursal. Si contesta de nuevo ese día, la encuesta se guarda pero sin puntos.
+- **Límite:** cada sucursal elige cuántas veces al día puede ganar puntos un mismo celular (de fábrica, 1). Se cambia en **Puntos → Premios y configuración**, columna **Veces por día** (de 1 a 100). Si contesta más veces ese día, la encuesta se guarda pero sin puntos.
 - **Saldo de la cadena:** los puntos se juntan en cualquier sucursal y se canjean en cualquiera.
 - **Premios:** en la misma página, agrega el catálogo (nombre y puntos que cuesta). Un premio desactivado ya no se puede canjear, pero los canjes pasados lo conservan.
 - **Canjear:** en **Puntos**, busca el celular del comensal, elige el premio y la sucursal, y toca **Canjear**. Si no le alcanza, el sistema no lo permite. Administradores y gerentes pueden canjear (los gerentes, en sus sucursales).

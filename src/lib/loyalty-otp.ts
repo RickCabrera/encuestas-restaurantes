@@ -2,11 +2,11 @@ import "server-only";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
-import { loyaltyOtps, loyaltyRewards, loyaltyTransactions, restaurants, surveys } from "@/db/schema";
+import { loyaltyOtps, loyaltyRewards, restaurants, surveys } from "@/db/schema";
 import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
-import { getBalance, LoyaltyError } from "./loyalty";
+import { earnsToday, getBalance, LoyaltyError } from "./loyalty";
 import { isTrustedDevice } from "./loyalty-trusted-device";
 import { maskPhone, normalizePhone } from "./phone";
 import { rateLimit } from "./rate-limit";
@@ -53,7 +53,7 @@ export type RequestCodeResult =
   | { status: "trusted"; otpId: string }
   /** WhatsApp no está configurado: se ganan puntos sin código (comportamiento anterior). */
   | { status: "not_required" }
-  /** Ya ganó hoy en esta sucursal: no se gasta un mensaje. */
+  /** Ya llegó al límite de hoy en esta sucursal: no se gasta un mensaje. */
   | { status: "already_today"; balance: number }
   | { status: "invalid_phone" }
   | { status: "invalid_number" }
@@ -117,6 +117,7 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
       restaurantId: restaurants.id,
       organizationId: restaurants.organizationId,
       points: restaurants.loyaltyPoints,
+      earnsPerDay: restaurants.loyaltyEarnsPerDay,
       active: restaurants.active,
     })
     .from(surveys)
@@ -124,19 +125,9 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
     .where(eq(surveys.id, input.surveyId));
   if (!s || !s.active || s.points <= 0) return { status: "off" } as RequestCodeResult;
 
-  const today = dayInTz(new Date());
-  const [earned] = await db
-    .select({ id: loyaltyTransactions.id })
-    .from(loyaltyTransactions)
-    .where(
-      and(
-        eq(loyaltyTransactions.restaurantId, s.restaurantId),
-        eq(loyaltyTransactions.phone, phone),
-        eq(loyaltyTransactions.kind, "EARN"),
-        eq(loyaltyTransactions.earnDay, today),
-      ),
-    )
-    .limit(1);
+  // Ya llegó al límite de hoy en esta sucursal: no se gasta un mensaje.
+  const today = await earnsToday(db, s.restaurantId, phone, dayInTz(new Date()));
+  const earned = today.count >= Math.max(1, s.earnsPerDay);
   if (earned) return { status: "already_today", balance: await getBalance(s.organizationId, phone) } as RequestCodeResult;
 
   const byClient = await rateLimit(`otp:client:${input.rateKey}`, 10, 10 * 60);

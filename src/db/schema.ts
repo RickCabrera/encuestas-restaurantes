@@ -134,6 +134,8 @@ export const restaurants = pgTable(
     logoUpdatedAt: timestamp("logo_updated_at", { withTimezone: true }),
     /** Puntos que gana el comensal por contestar la encuesta en esta sucursal. 0 = no se piden puntos. */
     loyaltyPoints: integer("loyalty_points").notNull().default(0),
+    /** Cuántas veces al día puede ganar puntos un mismo celular en esta sucursal (lo elige el administrador). */
+    loyaltyEarnsPerDay: integer("loyalty_earns_per_day").notNull().default(1),
     ...timestamps,
     /** Lo mantiene un trigger; la sincronización PC ↔ nube lo usa para saber qué cambió. */
     syncUpdatedAt: timestamp("sync_updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -329,8 +331,13 @@ export const loyaltyTransactions = pgTable(
     kind: loyaltyKind("kind").notNull(),
     /** Positivo al ganar, negativo al canjear; un ajuste puede ser de cualquier signo. */
     points: integer("points").notNull(),
-    /** Solo EARN: día (`YYYY-MM-DD`, zona del negocio) en que contestó; uno por celular, sucursal y día. */
+    /** Solo EARN: día (`YYYY-MM-DD`, zona del negocio) en que contestó. */
     earnDay: text("earn_day"),
+    /**
+     * Solo EARN: número de ganada de ese día (1, 2, 3…) para ese celular y sucursal. El límite por
+     * día es `restaurants.loyalty_earns_per_day`.
+     */
+    earnSlot: integer("earn_slot").default(1),
     /** Solo EARN: la encuesta que le dio los puntos (una respuesta da puntos una sola vez). */
     responseId: uuid("response_id")
       .unique()
@@ -350,9 +357,10 @@ export const loyaltyTransactions = pgTable(
   (t) => [
     index("loyalty_tx_phone_idx").on(t.phone, t.createdAt),
     index("loyalty_tx_restaurant_idx").on(t.restaurantId, t.createdAt),
-    // Límite anti-abuso a nivel BD: una encuesta con puntos por celular, sucursal y día.
-    uniqueIndex("loyalty_tx_one_earn_per_day")
-      .on(t.restaurantId, t.phone, t.earnDay)
+    // Anti-abuso a nivel BD: cada ganada del día ocupa un lugar distinto (dos envíos al mismo
+    // tiempo no pueden tomar el mismo); el código no da lugares arriba del límite de la sucursal.
+    uniqueIndex("loyalty_tx_earn_slot_per_day")
+      .on(t.restaurantId, t.phone, t.earnDay, t.earnSlot)
       .where(sql`${t.kind} = 'EARN'`),
     check(
       "loyalty_tx_points_sign",

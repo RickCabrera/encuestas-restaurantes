@@ -75,6 +75,30 @@ describe("ganar puntos al contestar", () => {
     expect(await getBalance(c.org.id, PHONE)).toBe(10);
   });
 
+  it("veces por día que eligió el administrador: con 3 gana tres veces y la cuarta ya no", async () => {
+    const c = await chain();
+    await db.update(s.restaurants).set({ loyaltyEarnsPerDay: 3 }).where(eq(s.restaurants.id, c.one.restaurant.id));
+    for (let i = 1; i <= 3; i++) {
+      expect((await answer(c.one)).loyalty).toEqual({ status: "earned", points: 10, balance: 10 * i });
+    }
+    expect((await answer(c.one)).loyalty).toEqual({ status: "already_today", balance: 30 });
+    // El límite es por sucursal: en la otra (1 vez al día) sigue ganando.
+    expect((await answer(c.two)).loyalty).toMatchObject({ status: "earned", balance: 55 });
+    const slots = await db
+      .select({ slot: s.loyaltyTransactions.earnSlot })
+      .from(s.loyaltyTransactions)
+      .where(eq(s.loyaltyTransactions.restaurantId, c.one.restaurant.id));
+    expect(slots.map((x) => x.slot).sort()).toEqual([1, 2, 3]);
+  });
+
+  it("con 2 veces por día, envíos simultáneos no pasan del límite", async () => {
+    const c = await chain();
+    await db.update(s.restaurants).set({ loyaltyEarnsPerDay: 2 }).where(eq(s.restaurants.id, c.one.restaurant.id));
+    const results = await Promise.all([answer(c.one), answer(c.one), answer(c.one), answer(c.one)]);
+    expect(results.filter((r) => r.loyalty?.status === "earned")).toHaveLength(2);
+    expect(await getBalance(c.org.id, PHONE)).toBe(20);
+  });
+
   it("el saldo es de toda la cadena: gana en otra sucursal el mismo día", async () => {
     const c = await chain();
     await answer(c.one);

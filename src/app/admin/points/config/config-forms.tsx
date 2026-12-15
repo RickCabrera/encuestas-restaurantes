@@ -12,9 +12,11 @@ import { type ActionState, initialState } from "@/lib/action-state";
 export function SurveyPointsForm({
   branches,
   max,
+  maxPerDay,
 }: {
-  branches: { id: string; name: string; loyaltyPoints: number; active: boolean }[];
+  branches: { id: string; name: string; loyaltyPoints: number; loyaltyEarnsPerDay: number; active: boolean }[];
   max: number;
+  maxPerDay: number;
 }) {
   const [state, action] = useActionState(saveSurveyPointsAction, initialState);
   return (
@@ -27,6 +29,7 @@ export function SurveyPointsForm({
             <tr>
               <th>Sucursal</th>
               <th className="w-48">Puntos por encuesta</th>
+              <th className="w-48">Veces por día</th>
             </tr>
           </thead>
           <tbody>
@@ -47,6 +50,20 @@ export function SurveyPointsForm({
                     max={max}
                     step={1}
                     defaultValue={b.loyaltyPoints}
+                    className="input w-32 tabular-nums"
+                  />
+                </td>
+                <td>
+                  <input
+                    id={`perday-${b.id}`}
+                    name={`perday:${b.id}`}
+                    type="number"
+                    min={1}
+                    max={maxPerDay}
+                    step={1}
+                    required
+                    defaultValue={b.loyaltyEarnsPerDay}
+                    aria-label={`Veces por día que un celular gana puntos en ${b.name}`}
                     className="input w-32 tabular-nums"
                   />
                 </td>

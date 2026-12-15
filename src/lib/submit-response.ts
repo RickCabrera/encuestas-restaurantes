@@ -59,7 +59,7 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
     with: {
       questions: true,
       restaurant: {
-        columns: { id: true, name: true, active: true, organizationId: true, loyaltyPoints: true },
+        columns: { id: true, name: true, active: true, organizationId: true, loyaltyPoints: true, loyaltyEarnsPerDay: true },
         with: { organization: { columns: { active: true } } },
       },
     },
@@ -154,6 +154,7 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
         responseId: input.id,
         phone: input.phone!,
         points: survey.restaurant.loyaltyPoints,
+        earnsPerDay: survey.restaurant.loyaltyEarnsPerDay,
         at: submittedAt,
       });
     }

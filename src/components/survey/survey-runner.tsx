@@ -89,6 +89,7 @@ export function SurveyRunner({
   const [codeError, setCodeError] = useState<string | null>(null);
   const [resendIn, setResendIn] = useState(0);
   const points = survey.loyaltyPoints ?? 0;
+  const earnsPerDay = survey.loyaltyEarnsPerDay ?? 1;
   const askPhone = points > 0;
   const startedAt = useRef<string>(new Date().toISOString());
   const responseId = useRef<string>(uuid());
@@ -453,7 +454,7 @@ export function SurveyRunner({
                     : rememberPhoneKey
                       ? "La primera vez te mandaremos un código por WhatsApp; después ya no en este celular."
                       : "Te mandaremos un código por WhatsApp para confirmar que es tuyo."}{" "}
-                  Máximo una vez al día por sucursal.
+                  {earnsPerDay <= 1 ? "Máximo una vez al día por sucursal." : `Máximo ${earnsPerDay} veces al día por sucursal.`}
                 </p>
               )}
             </div>
@@ -703,7 +704,8 @@ function LoyaltyNote({ outcome, phone, points }: { outcome: LoyaltyOutcome | nul
     return (
       <div className={box}>
         <p className="text-ink-soft">
-          Hoy ya sumaste puntos en esta sucursal. Tu saldo: <strong className="text-ink">{n(outcome.balance)}</strong> puntos.
+          Hoy ya sumaste puntos en esta sucursal las veces permitidas. Tu saldo:{" "}
+          <strong className="text-ink">{n(outcome.balance)}</strong> puntos.
         </p>
       </div>
     );

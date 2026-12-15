@@ -85,6 +85,13 @@
       "when": 1797285213220,
       "tag": "0011_loyalty_trusted_devices",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797310720173,
+      "tag": "0012_loyalty_earns_per_day",
+      "breakpoints": true
     }
   ]
 }

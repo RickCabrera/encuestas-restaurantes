@@ -17,6 +17,8 @@ import { loyaltyVerificationEnabled } from "./whatsapp";
 
 /** Tope de puntos por encuesta y por ajuste manual (evita errores de dedo). */
 export const MAX_POINTS_PER_SURVEY = 1000;
+/** Tope de veces al día que el administrador puede permitir por celular y sucursal. */
+export const MAX_EARNS_PER_DAY = 100;
 export const MAX_ADJUST_POINTS = 100_000;
 
 export class LoyaltyError extends Error {}
@@ -43,36 +45,74 @@ async function lockMember(tx: Ex, organizationId: string, phone: string) {
 
 export type EarnResult =
   | { status: "earned"; points: number; balance: number }
-  /** Ya ganó hoy en esta sucursal: la encuesta se guarda, pero sin puntos. */
+  /** Ya llegó al límite de hoy en esta sucursal: la encuesta se guarda, pero sin puntos. */
   | { status: "already_today"; balance: number }
   | { status: "invalid_phone" }
   /** Se pidió verificación por WhatsApp y no llegó un código verificado: la encuesta se guarda sin puntos. */
   | { status: "unverified" };
 
 /**
- * Da los puntos de una respuesta recién guardada (dentro de la misma transacción). El límite de uno
- * por celular, sucursal y día lo garantiza un índice único, así que dos envíos al mismo tiempo no
- * ganan doble.
+ * Cuántas veces al día ya ganó este celular en esta sucursal, y el siguiente lugar libre.
+ */
+export async function earnsToday(ex: Pick<Tx, "select">, restaurantId: string, phone: string, day: string) {
+  const [r] = await ex
+    .select({
+      count: sql<number>`count(*)::int`,
+      maxSlot: sql<number>`coalesce(max(${loyaltyTransactions.earnSlot}), 0)::int`,
+    })
+    .from(loyaltyTransactions)
+    .where(
+      and(
+        eq(loyaltyTransactions.restaurantId, restaurantId),
+        eq(loyaltyTransactions.phone, phone),
+        eq(loyaltyTransactions.kind, "EARN"),
+        eq(loyaltyTransactions.earnDay, day),
+      ),
+    );
+  return { count: r?.count ?? 0, nextSlot: (r?.maxSlot ?? 0) + 1 };
+}
+
+/**
+ * Da los puntos de una respuesta recién guardada (dentro de la misma transacción), respetando
+ * cuántas veces al día puede ganar un celular en esa sucursal (`earnsPerDay`, lo elige el
+ * administrador). El candado del celular y el índice único por lugar del día evitan que dos envíos
+ * al mismo tiempo pasen del límite.
  */
 export async function earnForResponse(
   tx: Tx,
-  p: { organizationId: string; restaurantId: string; responseId: string; phone: string; points: number; at: Date },
+  p: {
+    organizationId: string;
+    restaurantId: string;
+    responseId: string;
+    phone: string;
+    points: number;
+    earnsPerDay: number;
+    at: Date;
+  },
 ): Promise<EarnResult> {
   const phone = normalizePhone(p.phone);
   if (!phone) return { status: "invalid_phone" };
-  const rows = await tx
-    .insert(loyaltyTransactions)
-    .values({
-      restaurantId: p.restaurantId,
-      phone,
-      kind: "EARN",
-      points: p.points,
-      earnDay: dayInTz(p.at),
-      responseId: p.responseId,
-      createdAt: p.at,
-    })
-    .onConflictDoNothing()
-    .returning({ id: loyaltyTransactions.id });
+  await lockMember(tx, p.organizationId, phone);
+  const day = dayInTz(p.at);
+  const today = await earnsToday(tx, p.restaurantId, phone, day);
+  const limit = Math.max(1, p.earnsPerDay);
+  const rows =
+    today.count >= limit
+      ? []
+      : await tx
+          .insert(loyaltyTransactions)
+          .values({
+            restaurantId: p.restaurantId,
+            phone,
+            kind: "EARN",
+            points: p.points,
+            earnDay: day,
+            earnSlot: today.nextSlot,
+            responseId: p.responseId,
+            createdAt: p.at,
+          })
+          .onConflictDoNothing()
+          .returning({ id: loyaltyTransactions.id });
   const balance = await getBalance(p.organizationId, phone, tx);
   if (rows.length === 0) return { status: "already_today", balance };
   return { status: "earned", points: p.points, balance };

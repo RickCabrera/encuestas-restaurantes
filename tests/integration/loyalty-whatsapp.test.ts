@@ -117,6 +117,22 @@ describe("ganar puntos con código de WhatsApp", () => {
     expect(dryRunOutbox.length).toBe(sent);
   });
 
+  it("con 2 veces por día manda el segundo código y al tercero ya no gasta mensaje", async () => {
+    const c = await chain();
+    await db.update(s.restaurants).set({ loyaltyEarnsPerDay: 2 }).where(eq(s.restaurants.id, c.one.restaurant.id));
+    for (let i = 0; i < 2; i++) {
+      const otpId = await earnCode(c.one);
+      await verifyEarnCode(otpId, lastCode());
+      expect((await answer(c.one, { loyaltyOtpId: otpId })).loyalty).toMatchObject({ status: "earned" });
+    }
+    const sent = dryRunOutbox.length;
+    expect(await requestEarnCode({ surveyId: c.one.survey.id, phone: PHONE, rateKey: "x" })).toEqual({
+      status: "already_today",
+      balance: 20,
+    });
+    expect(dryRunOutbox.length).toBe(sent);
+  });
+
   it("máximo 3 códigos por celular cada 10 minutos", async () => {
     const c = await chain();
     for (let i = 0; i < 3; i++) await earnCode(c.one);

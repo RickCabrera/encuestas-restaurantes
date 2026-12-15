@@ -31,6 +31,7 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
           welcomeText: survey.welcomeText,
           closingText: survey.closingText,
           loyaltyPoints: survey.restaurant.loyaltyPoints,
+          loyaltyEarnsPerDay: survey.restaurant.loyaltyEarnsPerDay,
           questions: survey.questions.map((q) => ({
             id: q.id,
             type: q.type,
