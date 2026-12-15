@@ -45,12 +45,12 @@ export function PageHeader({
   back?: React.ReactNode;
 }) {
   return (
-    <div className="mb-8">
-      {back ? <div className="mb-3 text-sm">{back}</div> : null}
+    <div className="mb-5 sm:mb-8">
+      {back ? <div className="mb-2 sm:mb-3 text-sm">{back}</div> : null}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-[30px] font-bold tracking-[-0.02em]">{title}</h1>
-          {description ? <p className="mt-1 max-w-2xl text-ink-soft">{description}</p> : null}
+          <h1 className="text-[26px] font-bold tracking-[-0.02em] sm:text-[30px]">{title}</h1>
+          {description ? <p className="mt-1 max-w-2xl text-[14px] text-ink-soft sm:text-[15px]">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
@@ -138,7 +138,7 @@ export function Stat({
   tone?: "red" | "green" | "amber";
 }) {
   return (
-    <div className="panel px-5 py-4">
+    <div className="panel px-4 py-3.5 sm:px-5 sm:py-4">
       <p
         className={cn(
           "font-display text-[28px] leading-tight font-bold",

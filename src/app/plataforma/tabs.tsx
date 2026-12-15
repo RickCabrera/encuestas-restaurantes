@@ -14,7 +14,7 @@ export function FilterTabs({
   tabs: { value: string; label: string; count?: number }[];
 }) {
   return (
-    <nav aria-label="Filtro" className="mb-6 flex gap-1 overflow-x-auto border-b border-line">
+    <nav aria-label="Filtro" className="no-scrollbar mb-5 flex gap-1 overflow-x-auto sm:mb-6 border-b border-line">
       {tabs.map((t) => {
         const active = t.value === current;
         const href = t.value ? `${base}?${param}=${t.value}` : base;

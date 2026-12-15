@@ -44,31 +44,39 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
             <li key={c.id}>
               <Link
                 href={`/plataforma/clientes/${c.id}`}
-                className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-surface-2"
+                className="group flex items-center gap-3 px-4 py-4 transition-colors hover:bg-surface-2 active:bg-surface-2 sm:gap-4 sm:px-5"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 font-semibold">
-                    {c.name}
-                    {isProtectedOrgName(c.name) ? <Badge>Demo</Badge> : null}
-                  </p>
-                  <p className="mt-0.5 text-sm text-ink-soft">
-                    {plural(c.restaurants, "restaurante", "restaurantes")}, {plural(c.tablets, "tablet", "tablets")},{" "}
-                    {plural(c.users, "usuario", "usuarios")}
-                    <span className="hidden sm:inline">
-                      {" · "}
-                      {plural(c.responses30, "respuesta", "respuestas")} en 30 días
-                      {c.lastResponseAt ? ` · última ${formatDateTime(c.lastResponseAt)}` : ""}
-                    </span>
-                  </p>
+                <div className="min-w-0 flex-1 md:flex md:items-center md:gap-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">
+                      {c.name}
+                      {isProtectedOrgName(c.name) ? <Badge>Demo</Badge> : null}
+                    </p>
+                    <p className="mt-0.5 text-sm text-ink-soft">
+                      {plural(c.restaurants, "restaurante", "restaurantes")}, {plural(c.tablets, "tablet", "tablets")},{" "}
+                      {plural(c.users, "usuario", "usuarios")}
+                      <span className="hidden sm:inline">
+                        {" · "}
+                        {plural(c.responses30, "respuesta", "respuestas")} en 30 días
+                        {c.lastResponseAt ? ` · última ${formatDateTime(c.lastResponseAt)}` : ""}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5 md:mt-0 md:shrink-0 md:gap-3">
+                    <Badge>{c.pcMode === "CLOUD" ? "Nube" : c.pcMode === "LOCAL" ? "Solo PC" : "PC sincronizada"}</Badge>
+                    {c.pcs > 0 ? (
+                      <Badge tone="amber">
+                        {c.pcs === 1 ? "1 PC" : `${c.pcs} PCs`} · {c.pcRestaurants} rest. · {c.pcResponses30} resp.
+                      </Badge>
+                    ) : null}
+                    {c.active ? <Badge tone="green">Activo</Badge> : <Badge tone="red">Desactivado</Badge>}
+                  </div>
                 </div>
-                <Badge>{c.pcMode === "CLOUD" ? "Nube" : c.pcMode === "LOCAL" ? "Solo PC" : "PC sincronizada"}</Badge>
-                {c.pcs > 0 ? (
-                  <Badge tone="amber">
-                    {c.pcs === 1 ? "1 PC" : `${c.pcs} PCs`} · {c.pcRestaurants} rest. · {c.pcResponses30} resp.
-                  </Badge>
-                ) : null}
-                {c.active ? <Badge tone="green">Activo</Badge> : <Badge tone="red">Desactivado</Badge>}
-                <ChevronRight size={18} className="text-ink-faint transition-transform group-hover:translate-x-0.5" aria-hidden />
+                <ChevronRight
+                  size={18}
+                  className="shrink-0 text-ink-faint transition-transform group-hover:translate-x-0.5"
+                  aria-hidden
+                />
               </Link>
             </li>
           ))}

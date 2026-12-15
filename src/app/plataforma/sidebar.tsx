@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CreditCard, Inbox, Palette, PlugZap, ShieldCheck, Store } from "lucide-react";
+import { Building2, CreditCard, Download, Inbox, Palette, PlugZap, ShieldCheck, Store } from "lucide-react";
 import Link from "next/link";
 import { SidebarFrame } from "@/components/panel/sidebar-frame";
 
@@ -27,16 +27,13 @@ export function PlatformSidebar({
       groups={[
         {
           items: [
-            { href: "/plataforma/clientes", label: "Clientes", icon: Building2 },
-            {
-              href: "/plataforma/solicitudes",
-              label: newRequests > 0 ? `Solicitudes (${newRequests})` : "Solicitudes",
-              icon: Inbox,
-            },
-            { href: "/plataforma/pagos", label: "Pagos", icon: CreditCard },
+            { href: "/plataforma/clientes", label: "Clientes", icon: Building2, tab: true },
+            { href: "/plataforma/solicitudes", label: "Solicitudes", icon: Inbox, count: newRequests, tab: true },
+            { href: "/plataforma/pagos", label: "Pagos", icon: CreditCard, tab: true },
             { href: "/plataforma/conexiones", label: "Conexiones", icon: PlugZap },
-            { href: "/plataforma/ajustes", label: "Ajustes", icon: Palette },
+            { href: "/plataforma/ajustes", label: "Ajustes", icon: Palette, tab: true },
             { href: "/plataforma/administradores", label: "Administradores", icon: ShieldCheck },
+            { href: "/plataforma/descargas", label: "Descargas", icon: Download },
           ],
         },
       ]}

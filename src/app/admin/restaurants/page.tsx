@@ -44,7 +44,7 @@ export default async function RestaurantsPage() {
         </EmptyState>
       ) : (
         <div className="panel overflow-x-auto">
-          <table className="table">
+          <table className="table table-cards">
             <thead>
               <tr>
                 <th>Restaurante</th>
@@ -63,10 +63,16 @@ export default async function RestaurantsPage() {
                     </Link>
                     <div className="text-[13px] text-ink-faint">/r/{r.slug}</div>
                   </td>
-                  <td>{r.activeSurvey ?? <span className="text-chile">Sin encuesta activa</span>}</td>
-                  <td className="text-right tabular-nums">{r.devices}</td>
-                  <td className="text-right tabular-nums">{r.responses.toLocaleString("es-MX")}</td>
-                  <td>{r.active ? <Badge tone="green">Activo</Badge> : <Badge>Inactivo</Badge>}</td>
+                  <td data-label="Encuesta activa">
+                    {r.activeSurvey ?? <span className="text-chile">Sin encuesta activa</span>}
+                  </td>
+                  <td data-label="Tablets vinculadas" className="text-right tabular-nums">
+                    {r.devices}
+                  </td>
+                  <td data-label="Respuestas" className="text-right tabular-nums">
+                    {r.responses.toLocaleString("es-MX")}
+                  </td>
+                  <td data-label="Estado">{r.active ? <Badge tone="green">Activo</Badge> : <Badge>Inactivo</Badge>}</td>
                 </tr>
               ))}
             </tbody>

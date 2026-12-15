@@ -77,7 +77,7 @@ export default async function SurveysPage({ searchParams }: { searchParams: Prom
             <section key={rid}>
               <h2 className="mb-3 text-lg font-semibold">{g.name}</h2>
               <div className="panel overflow-x-auto">
-                <table className="table">
+                <table className="table table-cards">
                   <thead>
                     <tr>
                       <th>Encuesta</th>
@@ -96,11 +96,13 @@ export default async function SurveysPage({ searchParams }: { searchParams: Prom
                           </Link>{" "}
                           <span className="ml-1 text-[13px] text-ink-faint">versión {s.version}</span>
                         </td>
-                        <td>
+                        <td data-label="Estado">
                           <StatusBadge status={s.status} />
                         </td>
-                        <td className="text-right tabular-nums">{s.questions}</td>
-                        <td className="text-right tabular-nums">
+                        <td data-label="Preguntas" className="text-right tabular-nums">
+                          {s.questions}
+                        </td>
+                        <td data-label="Respuestas" className="text-right tabular-nums">
                           {s.responses > 0 ? (
                             <Link href={`/admin/surveys/${s.id}/results`} className="link">
                               {s.responses.toLocaleString("es-MX")}
@@ -109,7 +111,9 @@ export default async function SurveysPage({ searchParams }: { searchParams: Prom
                             0
                           )}
                         </td>
-                        <td className="text-ink-soft">{s.publishedAt ? formatDateTime(s.publishedAt) : "—"}</td>
+                        <td data-label="Publicada" className="text-ink-soft">
+                          {s.publishedAt ? formatDateTime(s.publishedAt) : "—"}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

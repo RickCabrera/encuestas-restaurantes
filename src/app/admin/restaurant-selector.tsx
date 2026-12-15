@@ -13,11 +13,11 @@ export function RestaurantSelector({ restaurants, selected }: { restaurants: { i
   const current = params.get("restaurant") ?? selected;
 
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex w-full items-center gap-2 text-sm sm:w-auto">
       <Store size={16} className="text-ink-soft" aria-hidden />
       <span className="sr-only">Restaurante</span>
       <select
-        className="input h-9 w-auto min-w-[220px] py-1"
+        className="input h-10 min-w-0 flex-1 py-1 sm:h-9 sm:w-auto sm:min-w-[220px] sm:flex-none"
         value={restaurants.some((r) => r.id === current) ? current : "all"}
         disabled={pending}
         onChange={(e) => {

@@ -171,6 +171,117 @@
   }
 }
 
+/* ───────── Paneles en celular: que se sientan como app ───────── */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+#panel-root {
+  -webkit-tap-highlight-color: transparent;
+}
+@media (max-width: 639px) {
+  /* Con menos de 16px el iPhone acerca la página al tocar un campo. */
+  #panel-root .input {
+    font-size: 16px;
+  }
+  #panel-root .filter-form .input {
+    height: 44px;
+  }
+  /* Tablas: cada fila es una tarjeta (nombre arriba, datos con su etiqueta) en vez de deslizar de lado. */
+  .table-cards,
+  .table-cards tbody {
+    display: block;
+  }
+  .table-cards thead {
+    display: none;
+  }
+  .table-cards tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 22px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--color-line-soft);
+  }
+  .table-cards tr:last-child {
+    border-bottom: 0;
+  }
+  .table.table-cards td {
+    display: block;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .table-cards td:first-child {
+    flex: 0 0 100%;
+    font-size: 15px;
+  }
+  .table-cards td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--color-ink-faint);
+  }
+  /* Acciones de la fila (sin etiqueta). */
+  .table-cards td:not(:first-child):not([data-label]) {
+    flex: 0 0 100%;
+  }
+  .table-cards td:not(:first-child):not([data-label]) > div {
+    justify-content: flex-start;
+    margin-left: -12px;
+  }
+  .table-cards td:not(:first-child):not([data-label]) > form {
+    margin-left: -12px;
+  }
+  /* Si el nombre es un enlace, toda la tarjeta se puede tocar. */
+  .table-cards tr:has(> td:first-child a) {
+    padding-right: 40px;
+  }
+  .table-cards tr:has(> td:first-child a):active {
+    background: var(--color-surface-2);
+  }
+  .table-cards tr:has(> td:first-child a)::after {
+    content: "";
+    position: absolute;
+    top: 24px;
+    right: 18px;
+    width: 8px;
+    height: 8px;
+    border: solid var(--color-ink-faint);
+    border-width: 1.8px 1.8px 0 0;
+    transform: rotate(45deg);
+  }
+  .table-cards td:first-child a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .table-cards td:not(:first-child) :is(a, button) {
+    position: relative;
+    z-index: 1;
+  }
+}
+@media (max-width: 1023px) {
+  /* Al escribir, el teclado sube la barra de abajo y taparía el campo: se esconde mientras tanto. */
+  #panel-root:has(main :is(textarea, input:not([type="checkbox"], [type="radio"], [type="date"], [type="file"])):focus)
+    .panel-tabbar {
+    display: none;
+  }
+}
+@media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
+  dialog.sheet[open] {
+    animation: sheet-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes sheet-in {
+    from {
+      opacity: 0.4;
+      transform: translateY(48px);
+    }
+  }
+}
+
 /* Modo tablet: sin selección de texto, sin zoom por doble toque ni "jalar para recargar". */
 .kiosk-root {
   -webkit-user-select: none;

@@ -84,7 +84,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <section>
                 <h2 className="mb-3 text-lg font-semibold">Comparativo por restaurante</h2>
                 <div className="panel overflow-x-auto">
-                  <table className="table">
+                  <table className="table table-cards">
                     <thead>
                       <tr>
                         <th>Restaurante</th>
@@ -105,10 +105,19 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                               {r.name}
                             </Link>
                           </td>
-                          <td className="text-right tabular-nums">{r.responses.toLocaleString("es-MX")}</td>
-                          <td className="text-right tabular-nums">{formatAvg(r.food)}</td>
-                          <td className="text-right tabular-nums">{formatAvg(r.service)}</td>
-                          <td className={cn("text-right font-medium tabular-nums", (r.nps ?? 0) < 0 ? "text-chile" : "")}>
+                          <td data-label="Respuestas" className="text-right tabular-nums">
+                            {r.responses.toLocaleString("es-MX")}
+                          </td>
+                          <td data-label="Alimentos" className="text-right tabular-nums">
+                            {formatAvg(r.food)}
+                          </td>
+                          <td data-label="Atención" className="text-right tabular-nums">
+                            {formatAvg(r.service)}
+                          </td>
+                          <td
+                            data-label="NPS"
+                            className={cn("text-right font-medium tabular-nums", (r.nps ?? 0) < 0 ? "text-chile" : "")}
+                          >
                             {formatNps(r.nps)}
                           </td>
                         </tr>
