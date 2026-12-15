@@ -106,10 +106,32 @@ export async function sendText(waId: string, body: string) {
 export async function subscribeWebhook(callbackUrl: string) {
   const waba = process.env.WHATSAPP_WABA_ID;
   const verify = process.env.WHATSAPP_VERIFY_TOKEN;
+  const appId = process.env.WHATSAPP_APP_ID;
+  const appSecret = process.env.WHATSAPP_APP_SECRET;
   if (!process.env.WHATSAPP_TOKEN || !waba || !verify) {
     return { ok: false as const, detail: "Faltan WHATSAPP_TOKEN, WHATSAPP_WABA_ID o WHATSAPP_VERIFY_TOKEN." };
   }
   try {
+    // 1. Webhook de la app para el campo "messages" (token de la app: identificador|clave secreta).
+    if (appId && appSecret) {
+      const form = new URLSearchParams({
+        object: "whatsapp_business_account",
+        callback_url: callbackUrl,
+        verify_token: verify,
+        fields: "messages",
+        access_token: `${appId}|${appSecret}`,
+      });
+      const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${appId}/subscriptions`, {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!res.ok) {
+        const b = (await res.json().catch(() => ({}))) as { error?: { message?: string; error_user_msg?: string } };
+        return { ok: false as const, detail: `webhook de la app: ${b.error?.error_user_msg || b.error?.message || res.status}` };
+      }
+    }
+    // 2. Que la cuenta de WhatsApp de Cuéntanos mande sus avisos a la app.
     const r = await graph(`${waba}/subscribed_apps`, {
       method: "POST",
       body: JSON.stringify({ override_callback_uri: callbackUrl, verify_token: verify }),

@@ -205,6 +205,7 @@ export default async function ConnectionsPage() {
               "WHATSAPP_OTP_LANG",
               "WHATSAPP_APP_SECRET",
               "WHATSAPP_INBOUND_NUMBER",
+              "WHATSAPP_APP_ID",
               "WHATSAPP_VERIFY_TOKEN",
             ]}
           />
