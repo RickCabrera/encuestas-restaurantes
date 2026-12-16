@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET as statusRoute } from "@/app/api/loyalty/code/status/route";
 import { POST as webhookPost } from "@/app/api/whatsapp/webhook/route";
@@ -7,6 +8,9 @@ import * as s from "@/db/schema";
 import { requestEarnCode } from "@/lib/loyalty-otp";
 import { submitResponse } from "@/lib/submit-response";
 import { clearWhatsappBlock } from "@/lib/whatsapp";
+import { POST as kioskRedeemPost, GET as kioskRedeemGet } from "@/app/api/kiosk/redeem/route";
+import { randomToken, sha256 } from "@/lib/crypto";
+import { getBalance } from "@/lib/loyalty";
 import { answersFor, createOrg, createRestaurantWithSurvey, resetDb } from "./helpers";
 
 const PHONE = "5512345678";
@@ -20,6 +24,7 @@ beforeEach(async () => {
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "1516716391521288");
   vi.stubEnv("WHATSAPP_INBOUND_NUMBER", "522285275231");
   vi.stubEnv("WHATSAPP_APP_SECRET", SECRET);
+  vi.stubEnv("WHATSAPP_INBOUND_REPLY", "1");
   sent = [];
   vi.stubGlobal(
     "fetch",
@@ -117,5 +122,100 @@ describe("confirmación al revés: el comensal manda el mensaje", () => {
     const r = await setup();
     const req = await requestEarnCode({ surveyId: r.survey.id, phone: PHONE, rateKey: "x" });
     expect(req.status).not.toBe("inbound");
+  });
+});
+
+describe("sin respuestas automáticas (cuestan desde oct. 2026)", () => {
+  it("confirma igual, pero no le contesta por WhatsApp", async () => {
+    vi.stubEnv("WHATSAPP_INBOUND_REPLY", "");
+    const r = await setup();
+    const req = await requestEarnCode({ surveyId: r.survey.id, phone: PHONE, rateKey: "x" });
+    if (req.status !== "inbound") throw new Error(req.status);
+    await incoming(`521${PHONE}`, req.code);
+    expect(sent).toEqual([]);
+    expect(await (await status(req.otpId)).json()).toEqual({ status: "verified" });
+  });
+});
+
+describe("el número se confirma una sola vez", () => {
+  it("después de confirmar con WhatsApp, en la tablet ya no se le pide otra vez para ganar", async () => {
+    const r = await setup();
+    const first = await requestEarnCode({ surveyId: r.survey.id, phone: PHONE, rateKey: "tablet" });
+    if (first.status !== "inbound") throw new Error(first.status);
+    await incoming(`521${PHONE}`, first.code);
+    // Otro día, en la tablet (sin cookie de celular): directo, sin QR.
+    const again = await requestEarnCode({ surveyId: r.survey.id, phone: PHONE, rateKey: "tablet" });
+    expect(again.status).toBe("trusted");
+    // Un número que nunca confirmó sigue pidiendo WhatsApp.
+    expect((await requestEarnCode({ surveyId: r.survey.id, phone: "5599990000", rateKey: "tablet" })).status).toBe("inbound");
+  });
+});
+
+describe("canjear desde la tablet", () => {
+  async function tablet() {
+    const r = await setup();
+    const token = randomToken();
+    await db
+      .insert(s.devices)
+      .values({ restaurantId: r.restaurant.id, name: "Caja", tokenHash: sha256(token), pairedAt: new Date() });
+    await db.insert(s.loyaltyTransactions).values({ restaurantId: r.restaurant.id, phone: PHONE, kind: "ADJUST", points: 120 });
+    const [reward] = await db
+      .insert(s.loyaltyRewards)
+      .values({ organizationId: r.restaurant.organizationId, name: "Postre", pointsCost: 100 })
+      .returning();
+    const call = (body: unknown) =>
+      kioskRedeemPost(
+        new Request("http://x/api/kiosk/redeem", {
+          method: "POST",
+          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    const poll = (otpId: string) =>
+      kioskRedeemGet(new Request(`http://x/api/kiosk/redeem?otpId=${otpId}`, { headers: { authorization: `Bearer ${token}` } }));
+    return { r, reward, call, poll };
+  }
+
+  it("con el celular ve saldo y premios, el comensal confirma con WhatsApp y se canjea", async () => {
+    const t = await tablet();
+    const info = await (await t.call({ step: "info", phone: PHONE })).json();
+    expect(info).toMatchObject({ balance: 120, rewards: [{ id: t.reward.id, name: "Postre", pointsCost: 100 }] });
+
+    const req = await (await t.call({ step: "request", phone: PHONE, rewardId: t.reward.id })).json();
+    expect(req.status).toBe("inbound");
+    // Sin confirmar no se puede canjear.
+    expect((await t.call({ step: "redeem", phone: PHONE, rewardId: t.reward.id, otpId: req.otpId })).status).toBe(422);
+    expect(await (await t.poll(req.otpId)).json()).toEqual({ status: "pending" });
+
+    await incoming(`521${PHONE}`, `Hola Cuéntanos, mi código es ${req.code}`);
+    expect(await (await t.poll(req.otpId)).json()).toEqual({ status: "verified" });
+    const done = await (await t.call({ step: "redeem", phone: PHONE, rewardId: t.reward.id, otpId: req.otpId })).json();
+    expect(done).toEqual({ ok: true, balance: 20, rewardName: "Postre" });
+    expect(await getBalance(t.r.restaurant.organizationId, PHONE)).toBe(20);
+    const [tx] = await db.select().from(s.loyaltyTransactions).where(eq(s.loyaltyTransactions.kind, "REDEEM"));
+    expect(tx.createdByName).toBe("Tablet · Caja");
+    // La confirmación es de un solo uso.
+    expect((await t.call({ step: "redeem", phone: PHONE, rewardId: t.reward.id, otpId: req.otpId })).status).toBe(422);
+  });
+
+  it("canjear pide confirmar cada vez, aunque el número ya esté verificado", async () => {
+    const t = await tablet();
+    const earn = await requestEarnCode({ surveyId: t.r.survey.id, phone: PHONE, rateKey: "x" });
+    if (earn.status !== "inbound") throw new Error(earn.status);
+    await incoming(`521${PHONE}`, earn.code);
+    const req = await (await t.call({ step: "request", phone: PHONE, rewardId: t.reward.id })).json();
+    expect(req.status).toBe("inbound");
+  });
+
+  it("no deja pedir un premio que no le alcanza ni usar una tablet sin vincular", async () => {
+    const t = await tablet();
+    await db.update(s.loyaltyRewards).set({ pointsCost: 500 });
+    const res = await t.call({ step: "request", phone: PHONE, rewardId: t.reward.id });
+    expect(res.status).toBe(422);
+    expect((await res.json()).error).toMatch(/No le alcanza/);
+    const anon = await kioskRedeemPost(
+      new Request("http://x/api/kiosk/redeem", { method: "POST", body: JSON.stringify({ step: "info", phone: PHONE }) }),
+    );
+    expect(anon.status).toBe(401);
   });
 });

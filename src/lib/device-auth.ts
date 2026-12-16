@@ -14,6 +14,7 @@ export async function authenticateDevice(req: Request) {
       id: devices.id,
       name: devices.name,
       restaurantId: devices.restaurantId,
+      organizationId: restaurants.organizationId,
       restaurantActive: restaurants.active,
     })
     .from(devices)

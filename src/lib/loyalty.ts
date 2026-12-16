@@ -5,7 +5,7 @@ import { loyaltyRewards, loyaltyTransactions, organizations, restaurants } from 
 import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
-import { consumeRedeemCode } from "./loyalty-otp";
+import { consumeDeviceRedeem, consumeRedeemCode, type KioskDevice } from "./loyalty-otp";
 import { normalizePhone } from "./phone";
 import { loyaltyVerificationEnabled } from "./whatsapp";
 
@@ -223,6 +223,61 @@ export async function redeemReward(
   });
   logger.info("loyalty.redeemed", { restaurantId: input.restaurantId, rewardId: reward.id, points: reward.pointsCost });
   return { balance, reward };
+}
+
+/**
+ * Canje desde la tablet del restaurante (botón "Canjear puntos"). El comensal confirma con su
+ * WhatsApp; queda registrado a nombre de la tablet.
+ */
+export async function redeemRewardFromDevice(
+  device: KioskDevice,
+  input: { phone: string; rewardId: string; otpId?: string | null; code?: string | null },
+) {
+  const phone = normalizePhone(input.phone);
+  if (!phone) throw new LoyaltyError("Celular inválido");
+  await assertProgramOn(device.organizationId);
+  if (loyaltyVerificationEnabled()) {
+    if (!input.otpId) throw new LoyaltyError("Falta que el comensal confirme con WhatsApp.");
+    await consumeDeviceRedeem(device, { otpId: input.otpId, code: input.code, phone, rewardId: input.rewardId });
+  }
+  const reward = await db.query.loyaltyRewards.findFirst({
+    where: and(eq(loyaltyRewards.id, input.rewardId), eq(loyaltyRewards.organizationId, device.organizationId)),
+  });
+  if (!reward || !reward.active) throw new LoyaltyError("Ese premio ya no está disponible.");
+  const balance = await db.transaction(async (tx) => {
+    await lockMember(tx, device.organizationId, phone);
+    const current = await getBalance(device.organizationId, phone, tx);
+    if (current < reward.pointsCost) {
+      throw new LoyaltyError(
+        `No le alcanza: tiene ${current.toLocaleString("es-MX")} puntos y el premio cuesta ${reward.pointsCost.toLocaleString("es-MX")}.`,
+      );
+    }
+    await tx.insert(loyaltyTransactions).values({
+      restaurantId: device.restaurantId,
+      phone,
+      kind: "REDEEM",
+      points: -reward.pointsCost,
+      rewardId: reward.id,
+      rewardName: reward.name,
+      createdById: null,
+      createdByName: `Tablet · ${device.name}`,
+    });
+    return current - reward.pointsCost;
+  });
+  logger.info("loyalty.redeemed_tablet", { restaurantId: device.restaurantId, rewardId: reward.id, points: reward.pointsCost });
+  return { balance, reward };
+}
+
+/** Lo que la tablet muestra al escribir el celular para canjear: saldo y premios. */
+export async function kioskRedeemInfo(device: KioskDevice, rawPhone: string) {
+  const phone = normalizePhone(rawPhone);
+  if (!phone) throw new LoyaltyError("Escribe un celular de 10 dígitos.");
+  await assertProgramOn(device.organizationId);
+  const balance = await getBalance(device.organizationId, phone);
+  const rewards = (await listRewards(device.organizationId))
+    .filter((r) => r.active)
+    .map((r) => ({ id: r.id, name: r.name, description: r.description, pointsCost: r.pointsCost }));
+  return { phone, balance, rewards };
 }
 
 /** Ajuste manual (solo administradores): suma o resta puntos con un motivo. No deja el saldo en negativo. */

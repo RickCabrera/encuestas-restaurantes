@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { loyaltyOtps, loyaltyRewards, organizations, restaurants, surveys } from "@/db/schema";
 import type { SessionUser } from "./auth";
@@ -119,6 +119,26 @@ async function createAndSend(p: {
   return { status: "sent", otpId: row.id, maskedPhone: maskPhone(p.phone), resendInSec: RESEND_AFTER_SEC };
 }
 
+/** Marcas de códigos que se dieron por buenos sin que el comensal confirmara nada en ese momento. */
+const NOT_A_REAL_CHECK = ["dispositivo-de-confianza", "sin-whatsapp", "verificado-antes"];
+
+/** ¿Este número ya confirmó alguna vez con WhatsApp (código o mensaje) en esta cadena? */
+export async function phoneVerifiedBefore(organizationId: string, phone: string) {
+  const [row] = await db
+    .select({ id: loyaltyOtps.id })
+    .from(loyaltyOtps)
+    .where(
+      and(
+        eq(loyaltyOtps.organizationId, organizationId),
+        eq(loyaltyOtps.phone, phone),
+        isNotNull(loyaltyOtps.verifiedAt),
+        notInArray(loyaltyOtps.codeHash, NOT_A_REAL_CHECK),
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
 /**
  * El comensal pide el código para ganar puntos al final de la encuesta.
  * `trustedToken`: la cookie del celular de confianza (solo desde el celular del comensal, nunca la
@@ -152,7 +172,10 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
   const byClient = await rateLimit(`otp:client:${input.rateKey}`, 10, 10 * 60);
   if (!byClient.ok) return { status: "rate_limited", retryAfterSec: byClient.retryAfterSec } as RequestCodeResult;
 
-  if (await isTrustedDevice(input.trustedToken, s.organizationId, phone)) {
+  const trustedDevice = await isTrustedDevice(input.trustedToken, s.organizationId, phone);
+  // El número ya se confirmó antes con WhatsApp en esta cadena (en cualquier celular o tablet):
+  // para ganar puntos ya no se vuelve a pedir. Canjear sí pide confirmar cada vez.
+  if (trustedDevice || (await phoneVerifiedBefore(s.organizationId, phone))) {
     // Mismo flujo que un código verificado (se gasta una sola vez al guardar la respuesta), sin mensaje.
     const now = new Date();
     const [row] = await db
@@ -162,13 +185,13 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
         restaurantId: s.restaurantId,
         phone,
         purpose: "EARN",
-        codeHash: "dispositivo-de-confianza",
+        codeHash: trustedDevice ? "dispositivo-de-confianza" : "verificado-antes",
         expiresAt: new Date(now.getTime() + CODE_TTL_MIN * 60_000),
         verifiedAt: now,
-        deliveryStatus: "trusted_device",
+        deliveryStatus: trustedDevice ? "trusted_device" : "verified_before",
       })
       .returning({ id: loyaltyOtps.id });
-    logger.info("loyalty.otp_skipped_trusted", { restaurantId: s.restaurantId });
+    logger.info("loyalty.otp_skipped_trusted", { restaurantId: s.restaurantId, trustedDevice });
     return { status: "trusted", otpId: row.id } as RequestCodeResult;
   }
 
@@ -345,7 +368,13 @@ function newInboundCode() {
  * Crea la confirmación pendiente. El código se muestra en pantalla (no es secreto): lo que
  * confirma el número es que el mensaje llegue desde ese WhatsApp.
  */
-async function createInbound(p: { organizationId: string; restaurantId: string; phone: string }): Promise<RequestCodeResult> {
+async function createInbound(p: {
+  organizationId: string;
+  restaurantId: string;
+  phone: string;
+  purpose?: "EARN" | "REDEEM";
+  rewardId?: string;
+}): Promise<RequestCodeResult> {
   const code = newInboundCode();
   const [row] = await db
     .insert(loyaltyOtps)
@@ -353,7 +382,8 @@ async function createInbound(p: { organizationId: string; restaurantId: string; 
       organizationId: p.organizationId,
       restaurantId: p.restaurantId,
       phone: p.phone,
-      purpose: "EARN",
+      purpose: p.purpose ?? "EARN",
+      rewardId: p.rewardId ?? null,
       codeHash: INBOUND_PREFIX + code,
       deliveryStatus: "inbound_pending",
       expiresAt: new Date(Date.now() + INBOUND_TTL_MIN * 60_000),
@@ -368,8 +398,11 @@ export type InboundStatus = "pending" | "verified" | "expired";
 /** La pantalla pregunta cada pocos segundos si ya llegó el mensaje. */
 export async function inboundStatus(
   otpId: string,
+  purpose: "EARN" | "REDEEM" = "EARN",
+  organizationId?: string,
 ): Promise<{ status: InboundStatus; owner: { organizationId: string; phone: string } | null }> {
-  const otp = await db.query.loyaltyOtps.findFirst({ where: and(eq(loyaltyOtps.id, otpId), eq(loyaltyOtps.purpose, "EARN")) });
+  const otp = await db.query.loyaltyOtps.findFirst({ where: and(eq(loyaltyOtps.id, otpId), eq(loyaltyOtps.purpose, purpose)) });
+  if (otp && organizationId && otp.organizationId !== organizationId) return { status: "expired", owner: null };
   if (!otp || otp.consumedAt) return { status: "expired", owner: null };
   if (otp.verifiedAt) return { status: "verified", owner: { organizationId: otp.organizationId, phone: otp.phone } };
   if (otp.expiresAt.getTime() < Date.now()) return { status: "expired", owner: null };
@@ -392,7 +425,7 @@ export async function confirmInbound(fromWaId: string, text: string): Promise<In
     .from(loyaltyOtps)
     .where(
       and(
-        eq(loyaltyOtps.purpose, "EARN"),
+        // Ganar o canjear: el mensaje confirma cualquiera de los dos.
         isNull(loyaltyOtps.consumedAt),
         inArray(
           loyaltyOtps.codeHash,
@@ -417,4 +450,82 @@ export async function confirmInbound(fromWaId: string, text: string): Promise<In
     .where(eq(loyaltyOtps.id, otp.id));
   logger.info("loyalty.inbound_verified", { restaurantId: otp.restaurantId });
   return { status: "verified" };
+}
+
+// ───────── Canjear desde la tablet ─────────
+
+export type KioskDevice = { id: string; name: string; restaurantId: string; organizationId: string };
+
+/**
+ * La tablet pide confirmar un canje. El comensal tiene que confirmar con su WhatsApp cada vez
+ * (aunque su número ya esté verificado): son sus puntos los que se gastan.
+ */
+export async function requestRedeemFromDevice(
+  device: KioskDevice,
+  input: { phone: string; rewardId: string },
+): Promise<RequestCodeResult> {
+  const phone = normalizePhone(input.phone);
+  if (!phone) return { status: "invalid_phone" };
+  const reward = await db.query.loyaltyRewards.findFirst({
+    where: and(eq(loyaltyRewards.id, input.rewardId), eq(loyaltyRewards.organizationId, device.organizationId)),
+  });
+  if (!reward || !reward.active) throw new LoyaltyError("Ese premio ya no está disponible.");
+  const balance = await getBalance(device.organizationId, phone);
+  if (balance < reward.pointsCost) {
+    throw new LoyaltyError(
+      `No le alcanza: tiene ${balance.toLocaleString("es-MX")} puntos y el premio cuesta ${reward.pointsCost.toLocaleString("es-MX")}.`,
+    );
+  }
+  if (!loyaltyVerificationEnabled()) return { status: "not_required" };
+  const byDevice = await rateLimit(`otp:device:${device.id}`, 20, 10 * 60);
+  if (!byDevice.ok) return { status: "rate_limited", retryAfterSec: byDevice.retryAfterSec };
+  const byPhone = await phoneLimits(device.organizationId, phone);
+  if (!byPhone.ok) return { status: "rate_limited", retryAfterSec: byPhone.retryAfterSec };
+  const base = { organizationId: device.organizationId, restaurantId: device.restaurantId, phone, rewardId: reward.id };
+  if (inboundEnabled()) return createInbound({ ...base, purpose: "REDEEM" });
+  return createAndSend({ ...base, purpose: "REDEEM" });
+}
+
+/**
+ * Gasta la confirmación de un canje de la tablet: con `code` (código que le llegó por WhatsApp)
+ * o sin él si confirmó mandando el mensaje. Tiene que ser para ese celular, premio y sucursal.
+ */
+export async function consumeDeviceRedeem(
+  device: KioskDevice,
+  p: { otpId: string; code?: string | null; phone: string; rewardId: string },
+) {
+  let otp: typeof loyaltyOtps.$inferSelect | undefined;
+  if (p.code) {
+    const r = await checkCode(p.otpId, p.code, { purpose: "REDEEM", consume: true });
+    if (r.status === "wrong_code") {
+      throw new LoyaltyError(`Código incorrecto. Le quedan ${r.attemptsLeft} ${r.attemptsLeft === 1 ? "intento" : "intentos"}.`);
+    }
+    if (r.status === "too_many_attempts") throw new LoyaltyError("Demasiados intentos. Empieza de nuevo.");
+    if (r.status === "expired" || !r.otp) throw new LoyaltyError("El código venció. Empieza de nuevo.");
+    otp = r.otp;
+  } else {
+    // Confirmó mandando el mensaje: se marca como usada una sola vez.
+    [otp] = await db
+      .update(loyaltyOtps)
+      .set({ consumedAt: new Date() })
+      .where(
+        and(
+          eq(loyaltyOtps.id, p.otpId),
+          eq(loyaltyOtps.purpose, "REDEEM"),
+          isNotNull(loyaltyOtps.verifiedAt),
+          isNull(loyaltyOtps.consumedAt),
+          gt(loyaltyOtps.expiresAt, new Date()),
+        ),
+      )
+      .returning();
+    if (!otp) throw new LoyaltyError("Falta que el comensal confirme con WhatsApp (o ya venció).");
+  }
+  if (
+    otp.organizationId !== device.organizationId ||
+    otp.restaurantId !== device.restaurantId ||
+    otp.phone !== p.phone ||
+    otp.rewardId !== p.rewardId
+  ) {
+    throw new LoyaltyError("Esa confirmación es para otro canje. Empieza de nuevo.");
+  }
 }

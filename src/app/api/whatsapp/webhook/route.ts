@@ -7,8 +7,8 @@ import { sendText, validWebhookSignature } from "@/lib/whatsapp";
  * Webhook de la app de Meta de Cuéntanos (solo de este proyecto).
  * GET: Meta lo verifica una vez con WHATSAPP_VERIFY_TOKEN.
  * POST: estados de entrega de los códigos (sent, delivered, read, failed) y mensajes que manda el
- * comensal para confirmar su número (confirmación al revés). Se le contesta con texto libre, que no
- * cuesta dentro de las 24 h después de que él escribió.
+ * comensal para confirmar su número (confirmación al revés; recibirlos no cuesta). Solo se le
+ * contesta con WHATSAPP_INBOUND_REPLY=1, porque las respuestas se cobran.
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -52,6 +52,9 @@ export async function POST(req: Request) {
       for (const m of change.value?.messages ?? []) {
         if (m.type !== "text" || !m.text?.body || !m.from) continue;
         const r = await confirmInbound(m.from, m.text.body);
+        // Desde el 1 de octubre de 2026 Meta cobra las respuestas (y sin método de pago no las
+        // entrega). La pantalla ya muestra la confirmación, así que solo se contesta si se pide.
+        if (process.env.WHATSAPP_INBOUND_REPLY !== "1") continue;
         await sendText(
           m.from,
           r.status === "mismatch"

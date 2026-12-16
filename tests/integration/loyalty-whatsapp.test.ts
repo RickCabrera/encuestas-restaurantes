@@ -117,15 +117,17 @@ describe("ganar puntos con código de WhatsApp", () => {
     expect(dryRunOutbox.length).toBe(sent);
   });
 
-  it("con 2 veces por día manda el segundo código y al tercero ya no gasta mensaje", async () => {
+  it("con 2 veces por día: el número ya confirmado gana la segunda sin código y la tercera ya no", async () => {
     const c = await chain();
     await db.update(s.restaurants).set({ loyaltyEarnsPerDay: 2 }).where(eq(s.restaurants.id, c.one.restaurant.id));
-    for (let i = 0; i < 2; i++) {
-      const otpId = await earnCode(c.one);
-      await verifyEarnCode(otpId, lastCode());
-      expect((await answer(c.one, { loyaltyOtpId: otpId })).loyalty).toMatchObject({ status: "earned" });
-    }
+    const otpId = await earnCode(c.one);
+    await verifyEarnCode(otpId, lastCode());
+    expect((await answer(c.one, { loyaltyOtpId: otpId })).loyalty).toMatchObject({ status: "earned" });
     const sent = dryRunOutbox.length;
+    // Ya confirmó su número una vez: la segunda no manda nada.
+    const second = await requestEarnCode({ surveyId: c.one.survey.id, phone: PHONE, rateKey: "x" });
+    if (second.status !== "trusted") throw new Error(second.status);
+    expect((await answer(c.one, { loyaltyOtpId: second.otpId })).loyalty).toMatchObject({ status: "earned", balance: 20 });
     expect(await requestEarnCode({ surveyId: c.one.survey.id, phone: PHONE, rateKey: "x" })).toEqual({
       status: "already_today",
       balance: 20,
@@ -230,7 +232,7 @@ describe("celular de confianza (sesión larga)", () => {
     }
   });
 
-  it("no sirve en otra cadena, con cookie falsa ni vencida", async () => {
+  it("no sirve en otra cadena; en la misma ya no hace falta porque el número quedó confirmado", async () => {
     const c = await chain();
     const { cookie } = await firstTime(c.one);
     const other = await createRestaurantWithSurvey("otra", "ACTIVE", (await createOrg("Otra")).id);
@@ -245,9 +247,10 @@ describe("celular de confianza (sesión larga)", () => {
       ).status;
 
     expect(await ask(other.survey.id, cookie)).toBe("sent");
-    expect(await ask(c.two.survey.id, `cuentanos_celular=${"A".repeat(43)}`)).toBe("sent");
+    // En la misma cadena el número ya se confirmó: con cookie falsa o vencida tampoco se manda.
+    expect(await ask(c.two.survey.id, `cuentanos_celular=${"A".repeat(43)}`)).toBe("trusted");
     await db.update(s.loyaltyTrustedDevices).set({ expiresAt: new Date(Date.now() - 1000) });
-    expect(await ask(c.two.survey.id, cookie)).toBe("sent");
+    expect(await ask(c.two.survey.id, cookie)).toBe("trusted");
   });
 
   it("la tablet nunca guarda ni usa la cookie", async () => {

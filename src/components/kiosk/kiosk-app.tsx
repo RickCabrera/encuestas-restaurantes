@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { SurveyRunner } from "@/components/survey/survey-runner";
 import { loyaltyCodeApi, pointsNotice, readableOn, type RunnerSurvey, type SubmitPayload } from "@/components/survey/types";
 import { Keypad } from "./keypad";
+import { KioskRedeem } from "./kiosk-redeem";
 import { backgroundRefreshMs, isNightPause } from "./schedule";
 import { hashPin, type KioskConfig, kioskStore } from "./storage";
 
@@ -40,6 +41,8 @@ export function KioskApp() {
   const [online, setOnline] = useState(true);
   // "unpair" abre el menú directo en "Desvincular esta tablet" (lo pide la app Android, que ya validó el PIN).
   const [menu, setMenu] = useState<"closed" | "pin" | "open" | "unpair">("closed");
+  /** Canjear puntos desde la pantalla de mesa. */
+  const [redeeming, setRedeeming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const lastFetch = useRef(0);
@@ -213,6 +216,7 @@ export function KioskApp() {
     setPhase("table");
     setCycleSurvey(null);
     setTable(null);
+    setRedeeming(false);
     // Monta de nuevo el teclado de la mesa: el campo siempre vuelve vacío.
     setWaitKey((k) => k + 1);
     if (Date.now() - lastFetch.current > CONFIG_REFRESH_MS) void refreshConfig();
@@ -385,6 +389,14 @@ export function KioskApp() {
           brandInk={brandInk}
           onStart={startSurvey}
         />
+      ) : redeeming && config?.restaurant.active ? (
+        <KioskRedeem
+          onActivity={bumpIdle}
+          onClose={() => {
+            setRedeeming(false);
+            bumpIdle();
+          }}
+        />
       ) : config?.survey && config.restaurant.active ? (
         <TableScreen
           key={waitKey}
@@ -392,6 +404,7 @@ export function KioskApp() {
           paused={menu !== "closed"}
           onActivity={bumpIdle}
           onStart={(t) => void startCycle(t)}
+          onRedeem={(config.survey.loyaltyPoints ?? 0) > 0 ? () => setRedeeming(true) : undefined}
         />
       ) : (
         // Sin encuesta que mostrar (sin conexión, en pausa o sin publicar): solo el aviso.
@@ -512,12 +525,15 @@ function TableScreen({
   paused,
   onActivity,
   onStart,
+  onRedeem,
 }: {
   busy: boolean;
   /** El menú del personal está abierto encima. */
   paused: boolean;
   onActivity: () => void;
   onStart: (table: string | null) => void;
+  /** Solo si la sucursal da puntos (y el programa está activo). */
+  onRedeem?: () => void;
 }) {
   return (
     <main
@@ -548,6 +564,16 @@ function TableScreen({
         >
           Sin mesa
         </button>
+        {onRedeem ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRedeem}
+            className="mt-3 h-14 w-full rounded-2xl border border-line bg-surface text-lg font-medium text-ink disabled:opacity-40"
+          >
+            Canjear puntos
+          </button>
+        ) : null}
       </Keypad>
     </main>
   );
