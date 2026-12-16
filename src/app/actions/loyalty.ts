@@ -174,11 +174,12 @@ export async function saveLoyaltyProgramAction(_prev: ActionState, fd: FormData)
   const enabled = fd.get("enabled") === "on";
   const months = Number(fd.get("expiryMonths"));
   if (!(EXPIRY_OPTIONS as readonly number[]).includes(months)) return { error: "Elige cuánto duran los puntos." };
+  const verifyEachEarn = fd.get("verifyEachEarn") === "each";
   await db
     .update(organizations)
-    .set({ loyaltyEnabled: enabled, loyaltyExpiryMonths: months })
+    .set({ loyaltyEnabled: enabled, loyaltyExpiryMonths: months, loyaltyVerifyEachEarn: verifyEachEarn })
     .where(eq(organizations.id, admin.organizationId));
-  logger.info("loyalty.program_saved", { organizationId: admin.organizationId, enabled, months });
+  logger.info("loyalty.program_saved", { organizationId: admin.organizationId, enabled, months, verifyEachEarn });
   revalidatePath("/admin/points", "layout");
   return {
     ok: true,

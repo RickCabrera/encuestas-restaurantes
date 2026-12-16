@@ -78,10 +78,14 @@ async function getExpired(organizationId: string, phone: string): Promise<number
 /** Ajustes del programa de puntos de la cadena. */
 export async function getLoyaltySettings(organizationId: string, ex: Pick<Tx, "select"> = db) {
   const [o] = await ex
-    .select({ enabled: organizations.loyaltyEnabled, expiryMonths: organizations.loyaltyExpiryMonths })
+    .select({
+      enabled: organizations.loyaltyEnabled,
+      expiryMonths: organizations.loyaltyExpiryMonths,
+      verifyEachEarn: organizations.loyaltyVerifyEachEarn,
+    })
     .from(organizations)
     .where(eq(organizations.id, organizationId));
-  return { enabled: o?.enabled ?? true, expiryMonths: o?.expiryMonths ?? 3 };
+  return { enabled: o?.enabled ?? true, expiryMonths: o?.expiryMonths ?? 3, verifyEachEarn: o?.verifyEachEarn ?? false };
 }
 
 async function assertProgramOn(organizationId: string, ex: Pick<Tx, "select"> = db) {

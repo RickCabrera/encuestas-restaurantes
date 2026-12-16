@@ -157,6 +157,7 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
       earnsPerDay: restaurants.loyaltyEarnsPerDay,
       active: restaurants.active,
       programOn: organizations.loyaltyEnabled,
+      verifyEachEarn: organizations.loyaltyVerifyEachEarn,
     })
     .from(surveys)
     .innerJoin(restaurants, eq(restaurants.id, surveys.restaurantId))
@@ -172,10 +173,11 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
   const byClient = await rateLimit(`otp:client:${input.rateKey}`, 10, 10 * 60);
   if (!byClient.ok) return { status: "rate_limited", retryAfterSec: byClient.retryAfterSec } as RequestCodeResult;
 
-  const trustedDevice = await isTrustedDevice(input.trustedToken, s.organizationId, phone);
+  // Si la cadena pide confirmar cada vez que gana puntos, no hay atajos.
+  const trustedDevice = !s.verifyEachEarn && (await isTrustedDevice(input.trustedToken, s.organizationId, phone));
   // El número ya se confirmó antes con WhatsApp en esta cadena (en cualquier celular o tablet):
   // para ganar puntos ya no se vuelve a pedir. Canjear sí pide confirmar cada vez.
-  if (trustedDevice || (await phoneVerifiedBefore(s.organizationId, phone))) {
+  if (trustedDevice || (!s.verifyEachEarn && (await phoneVerifiedBefore(s.organizationId, phone)))) {
     // Mismo flujo que un código verificado (se gasta una sola vez al guardar la respuesta), sin mensaje.
     const now = new Date();
     const [row] = await db

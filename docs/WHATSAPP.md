@@ -32,9 +32,9 @@ En lugar de mandarle un código al comensal, **él le escribe a Cuéntanos**: al
 - No usa plantillas ni necesita método de pago: los mensajes que llegan no cuestan y la respuesta de texto dentro de las 24 h tampoco.
 - Se activa con `WHATSAPP_INBOUND_NUMBER` (el número de Cuéntanos como en wa.me, p. ej. `522285275231`) **y** `WHATSAPP_APP_SECRET` (sin la clave no se puede comprobar que el mensaje viene de Meta, y entonces cualquiera podría fingir un número).
 - En **Plataforma → Conexiones**, **Revisar ahora** apunta los mensajes de la cuenta de WhatsApp a `/api/whatsapp/webhook` (con el token del usuario del sistema y `WHATSAPP_VERIFY_TOKEN`).
-- **El número se confirma una sola vez por cadena:** después de confirmarlo (con el mensaje o con un código), para ganar puntos ya no se le vuelve a pedir, ni en la tablet ni en otro celular. **Canjear sí pide confirmar cada vez.**
+- **El número se confirma una sola vez por cadena** (de fábrica): después de confirmarlo (con el mensaje o con un código), para ganar puntos ya no se le vuelve a pedir, ni en la tablet ni en otro celular. **Canjear sí pide confirmar cada vez.** Cada negocio lo puede cambiar en **Puntos → Premios y configuración → Confirmar el celular con WhatsApp** ("Cada vez que gana puntos").
 - **Canjear desde la tablet:** en la pantalla de mesa, **Canjear puntos** → celular del comensal → elige el premio → el comensal escanea el QR y manda el mensaje → se canjea (queda registrado como "Tablet · nombre").
-- **Respuestas apagadas:** recibir los mensajes no cuesta, pero desde el 1 de octubre de 2026 Meta cobra las respuestas (y sin método de pago no las entrega). Por eso no se le contesta al comensal (la pantalla ya muestra la confirmación). Para contestarle "Listo", poner `WHATSAPP_INBOUND_REPLY=1`.
+- **Respuesta del bot:** al confirmar se le contesta "✅ ¡Listo!". Recibir los mensajes no cuesta, pero desde el 1 de octubre de 2026 Meta cobra las respuestas (y sin método de pago no las entrega). `WHATSAPP_INBOUND_REPLY=0` las apaga.
 - El código dura 15 minutos. En el celular del comensal (QR) se recuerda el celular 90 días, igual que con el código.
 
 ## Variables en Railway

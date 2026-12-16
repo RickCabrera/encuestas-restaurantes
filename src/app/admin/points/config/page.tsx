@@ -53,7 +53,12 @@ export default async function PointsConfigPage() {
       </div>
 
       <Section title="Programa de puntos" description="Aplica a todas las sucursales de la cadena." className="mb-12">
-        <LoyaltyProgramForm enabled={program.enabled} expiryMonths={program.expiryMonths} options={EXPIRY_OPTIONS} />
+        <LoyaltyProgramForm
+          enabled={program.enabled}
+          expiryMonths={program.expiryMonths}
+          verifyEachEarn={program.verifyEachEarn}
+          options={EXPIRY_OPTIONS}
+        />
       </Section>
 
       <Section

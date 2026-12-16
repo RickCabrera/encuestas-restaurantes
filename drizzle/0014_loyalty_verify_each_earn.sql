@@ -1,0 +1,1 @@
+ALTER TABLE "organizations" ADD COLUMN "loyalty_verify_each_earn" boolean DEFAULT false NOT NULL;

@@ -74,6 +74,11 @@ export const organizations = pgTable("organizations", {
   loyaltyEnabled: boolean("loyalty_enabled").notNull().default(true),
   /** Meses que duran los puntos desde que se ganan (los canjes gastan primero los más viejos). 0 = no vencen. */
   loyaltyExpiryMonths: integer("loyalty_expiry_months").notNull().default(3),
+  /**
+   * Confirmar el número con WhatsApp cada vez que gana puntos (true) o solo la primera vez (false,
+   * de fábrica). Canjear siempre pide confirmar.
+   */
+  loyaltyVerifyEachEarn: boolean("loyalty_verify_each_earn").notNull().default(false),
   pcMode: pcMode("pc_mode").notNull().default("CLOUD"),
   /**
    * Solo en la PC: el cliente de la nube al que corresponde esta cadena. Una cadena sin cliente

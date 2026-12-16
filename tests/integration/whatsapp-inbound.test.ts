@@ -24,7 +24,6 @@ beforeEach(async () => {
   vi.stubEnv("WHATSAPP_PHONE_NUMBER_ID", "1516716391521288");
   vi.stubEnv("WHATSAPP_INBOUND_NUMBER", "522285275231");
   vi.stubEnv("WHATSAPP_APP_SECRET", SECRET);
-  vi.stubEnv("WHATSAPP_INBOUND_REPLY", "1");
   sent = [];
   vi.stubGlobal(
     "fetch",
@@ -125,9 +124,9 @@ describe("confirmación al revés: el comensal manda el mensaje", () => {
   });
 });
 
-describe("sin respuestas automáticas (cuestan desde oct. 2026)", () => {
+describe("con las respuestas apagadas (WHATSAPP_INBOUND_REPLY=0)", () => {
   it("confirma igual, pero no le contesta por WhatsApp", async () => {
-    vi.stubEnv("WHATSAPP_INBOUND_REPLY", "");
+    vi.stubEnv("WHATSAPP_INBOUND_REPLY", "0");
     const r = await setup();
     const req = await requestEarnCode({ surveyId: r.survey.id, phone: PHONE, rateKey: "x" });
     if (req.status !== "inbound") throw new Error(req.status);
@@ -146,6 +145,16 @@ describe("el número se confirma una sola vez", () => {
     // Otro día, en la tablet (sin cookie de celular): directo, sin QR.
     const again = await requestEarnCode({ surveyId: r.survey.id, phone: PHONE, rateKey: "tablet" });
     expect(again.status).toBe("trusted");
+    // Si la cadena elige confirmar cada vez, se le vuelve a pedir.
+    await db
+      .update(s.organizations)
+      .set({ loyaltyVerifyEachEarn: true })
+      .where(eq(s.organizations.id, r.restaurant.organizationId));
+    expect((await requestEarnCode({ surveyId: r.survey.id, phone: PHONE, rateKey: "tablet" })).status).toBe("inbound");
+    await db
+      .update(s.organizations)
+      .set({ loyaltyVerifyEachEarn: false })
+      .where(eq(s.organizations.id, r.restaurant.organizationId));
     // Un número que nunca confirmó sigue pidiendo WhatsApp.
     expect((await requestEarnCode({ surveyId: r.survey.id, phone: "5599990000", rateKey: "tablet" })).status).toBe("inbound");
   });

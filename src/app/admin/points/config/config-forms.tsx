@@ -15,10 +15,12 @@ const MONTH_LABEL = (m: number) => (m === 0 ? "No vencen" : m === 1 ? "1 mes" : 
 export function LoyaltyProgramForm({
   enabled,
   expiryMonths,
+  verifyEachEarn,
   options,
 }: {
   enabled: boolean;
   expiryMonths: number;
+  verifyEachEarn: boolean;
   options: readonly number[];
 }) {
   const [state, action] = useActionState(saveLoyaltyProgramAction, initialState);
@@ -47,6 +49,21 @@ export function LoyaltyProgramForm({
       </Field>
       <p className="text-[15px] text-ink-soft">
         Cada punto vence a ese plazo desde que se ganó; al canjear se gastan primero los más viejos.
+      </p>
+      <Field label="Confirmar el celular con WhatsApp" htmlFor="verify-each">
+        <select
+          id="verify-each"
+          name="verifyEachEarn"
+          className="input w-full max-w-md"
+          defaultValue={verifyEachEarn ? "each" : "first"}
+        >
+          <option value="first">Solo la primera vez y al canjear (recomendado)</option>
+          <option value="each">Cada vez que gana puntos y al canjear</option>
+        </select>
+      </Field>
+      <p className="text-[15px] text-ink-soft">
+        Con &quot;Solo la primera vez&quot;, después de confirmar su número el comensal solo lo escribe para ganar puntos. Para
+        canjear siempre se le pide confirmar.
       </p>
       <SubmitButton pendingText="Guardando…">Guardar</SubmitButton>
     </form>
