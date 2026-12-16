@@ -71,6 +71,7 @@ const { setRestaurantFilterAction } = await import("@/app/actions/preferences");
 const restaurantActions = await import("@/app/actions/restaurants");
 const surveyActions = await import("@/app/actions/surveys");
 const userActions = await import("@/app/actions/users");
+const { default: UsersPage } = await import("@/app/admin/users/page");
 const exportRoute = await import("@/app/api/export/route");
 const kioskConfigRoute = await import("@/app/api/kiosk/config/route");
 const kioskPairRoute = await import("@/app/api/kiosk/pair/route");
@@ -512,7 +513,16 @@ describe("escritura: el admin de A no modifica nada de B", () => {
     await forbidden(surveyActions.publishSurveyAction(A.draft.id));
     await forbidden(restaurantActions.setRestaurantActiveAction(A.one.restaurant.id, false));
     await forbidden(devicesActions.generatePairingCodeAction(A.device.id));
+    // Usuarios: solo el administrador los ve, agrega, edita o desactiva.
+    await forbidden(UsersPage({ searchParams: Promise.resolve({}) } as Parameters<typeof UsersPage>[0]));
     await forbidden(userActions.setUserActiveAction(A.admin.id, false));
+    await forbidden(
+      userActions.createUserAction(
+        {},
+        form({ name: "X", email: "x@aaa.test", role: "ADMIN", restaurantIds: [], password: "Secreta12345" }),
+      ),
+    );
+    await forbidden(userActions.updateUserAction(A.admin.id, {}, form({ name: "X", email: A.admin.email, role: "MANAGER" })));
     await forbidden(createInviteAction({}, form({ role: "ADMIN" })));
     await forbidden(cancelInviteAction(A.invite.id));
   });
