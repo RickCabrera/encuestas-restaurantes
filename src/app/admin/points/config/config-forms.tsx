@@ -268,7 +268,7 @@ export function PosConnectionForm({
             id={`pos-url-${branch.id}`}
             name="url"
             className="input"
-            placeholder="https://…/api"
+            placeholder="https://panel.yocontrolo.com.mx/api"
             defaultValue={branch.url ?? ""}
             required
           />

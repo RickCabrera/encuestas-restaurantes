@@ -169,7 +169,7 @@ export function SpendCapture({
           onUnavailable={(reason) => {
             setCameraOpen(false);
             setUseFilePicker(true);
-            setPhotoError(`${reason}. Toca otra vez "Tomar foto del ticket" para elegirla de otra forma.`);
+            setPhotoError(`${reason}. Vuelve a tocar el botón de la foto para elegirla de otra forma.`);
           }}
         />
       ) : null}

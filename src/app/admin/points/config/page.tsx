@@ -83,7 +83,7 @@ export default async function PointsConfigPage() {
 
       <Section
         title="Conexión con SoftRestaurant"
-        description="Para dar puntos según la cuenta real de la mesa, sin depender del mesero. Usa la conexión de Yo Controlo de la sucursal: en Yo Controlo entra a la sucursal → Integraciones → Cuéntanos, genera la llave y pégala aquí."
+        description="Para dar puntos según la cuenta real de la mesa, sin depender del mesero. Usa la conexión de Yo Controlo de la sucursal: en Yo Controlo (panel.yocontrolo.com.mx) entra a Administración → Sucursales → «Llave para Cuéntanos», genera la llave y pega aquí la dirección y la llave que te muestra."
         className="mt-12"
       >
         {branches.length === 0 ? null : (
