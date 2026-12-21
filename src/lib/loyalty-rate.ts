@@ -48,5 +48,5 @@ export function rateLabel(rate: SpendRate) {
 export const EARN_MODE_LABEL: Record<EarnMode, string> = {
   FIXED: "Puntos fijos por encuesta",
   WAITER: "Por consumo: lo captura el mesero con foto del ticket",
-  POS: "Por consumo: desde SoftRestaurant (Yo Controlo)",
+  POS: "Por consumo: desde la cuenta en SoftRestaurant",
 };

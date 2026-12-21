@@ -5,6 +5,7 @@ import { loyaltyPosClaims, loyaltyReceipts, organizations, restaurants } from "@
 import { earnForResponse } from "./loyalty";
 import { pointsForSpend } from "./loyalty-rate";
 import { logger } from "./logger";
+import { localTableChecks } from "./pos-agent";
 
 /**
  * Puntos por consumo desde SoftRestaurant (modo POS).
@@ -178,7 +179,6 @@ export async function maybeResolvePosClaims(restaurantId: string) {
 /** Acredita los pendientes de la sucursal cuyas cuentas ya se cobraron. Devuelve cuántos se resolvieron. */
 export async function resolvePosClaims(restaurantId: string, opts: { now?: Date; fetcher?: typeof fetchTableChecks } = {}) {
   const now = opts.now ?? new Date();
-  const fetcher = opts.fetcher ?? fetchTableChecks;
   const [r] = await db
     .select({
       id: restaurants.id,
@@ -186,6 +186,8 @@ export async function resolvePosClaims(restaurantId: string, opts: { now?: Date;
       mode: restaurants.loyaltyEarnMode,
       url: restaurants.posApiUrl,
       key: restaurants.posApiKey,
+      agent: restaurants.posAgentTokenHash,
+      agentSeenAt: restaurants.posAgentSeenAt,
       pesos: restaurants.loyaltySpendPesos,
       points: restaurants.loyaltySpendPoints,
       earnsPerDay: restaurants.loyaltyEarnsPerDay,
@@ -194,7 +196,19 @@ export async function resolvePosClaims(restaurantId: string, opts: { now?: Date;
     .from(restaurants)
     .innerJoin(organizations, eq(organizations.id, restaurants.organizationId))
     .where(eq(restaurants.id, restaurantId));
-  if (!r || !r.url || !r.key) return 0;
+  if (!r) return 0;
+  // De dónde salen las cuentas: el conector directo (si está mandando datos) o Yo Controlo.
+  const agentAlive = !!r.agent && !!r.agentSeenAt && now.getTime() - r.agentSeenAt.getTime() < 15 * 60_000;
+  const remote = r.url && r.key ? { url: r.url, key: r.key } : null;
+  if (!agentAlive && !remote && !r.agent) return 0;
+  const read = (q: { mesa: string; desde: Date; hasta: Date }): Promise<PosTableData> => {
+    if (opts.fetcher) return opts.fetcher(remote ?? { url: "", key: "" }, q);
+    if (agentAlive || !remote) {
+      if (!agentAlive) throw new PosError("El conector de SoftRestaurant no ha mandado datos en los últimos 15 minutos");
+      return localTableChecks(r.id, q);
+    }
+    return fetchTableChecks(remote, q);
+  };
 
   const due = await db
     .select()
@@ -236,10 +250,7 @@ export async function resolvePosClaims(restaurantId: string, opts: { now?: Date;
     const first = Math.min(...claims.map((c) => c.submittedAt.getTime()));
     let data: PosTableData;
     try {
-      data = await fetcher(
-        { url: r.url, key: r.key },
-        { mesa: claims[0].tableRef, desde: new Date(first - 12 * 3600_000), hasta: now },
-      );
+      data = await read({ mesa: claims[0].tableRef, desde: new Date(first - 12 * 3600_000), hasta: now });
       await db.update(restaurants).set({ posCheckedAt: now, posLastError: null }).where(eq(restaurants.id, r.id));
     } catch (e) {
       const msg = (e as Error).message.slice(0, 200);

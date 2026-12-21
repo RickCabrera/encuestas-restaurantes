@@ -7,9 +7,27 @@ import { requireAdmin } from "@/lib/auth";
 import { restaurantScope } from "@/lib/authz";
 import { EXPIRY_OPTIONS, getLoyaltySettings, listRewards, MAX_EARNS_PER_DAY, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
-import { AddReward, LoyaltyProgramForm, PosConnectionForm, RewardRowActions, SurveyPointsForm } from "./config-forms";
+import {
+  AddReward,
+  type AgentInfo,
+  LoyaltyProgramForm,
+  PosConnectionForm,
+  RewardRowActions,
+  SurveyPointsForm,
+} from "./config-forms";
 
 export const metadata = { title: "Premios y configuración de puntos" };
+
+function minutesAgo(d: Date, now: number) {
+  const m = Math.max(0, Math.round((now - d.getTime()) / 60_000));
+  return m < 1
+    ? "hace menos de un minuto"
+    : m === 1
+      ? "hace 1 minuto"
+      : m < 120
+        ? `hace ${m} minutos`
+        : `hace ${Math.round(m / 60)} horas`;
+}
 
 export default async function PointsConfigPage() {
   const admin = await requireAdmin();
@@ -22,7 +40,11 @@ export default async function PointsConfigPage() {
       loyaltyEarnMode: restaurants.loyaltyEarnMode,
       loyaltySpendPesos: restaurants.loyaltySpendPesos,
       loyaltySpendPoints: restaurants.loyaltySpendPoints,
-      posConnected: sql<boolean>`${restaurants.posApiKey} is not null`,
+      posConnected: sql<boolean>`(${restaurants.posApiKey} is not null or ${restaurants.posAgentTokenHash} is not null)`,
+      ycConnected: sql<boolean>`${restaurants.posApiKey} is not null`,
+      agentConnected: sql<boolean>`${restaurants.posAgentTokenHash} is not null`,
+      agentSeenAt: restaurants.posAgentSeenAt,
+      agentInfo: restaurants.posAgentInfo,
       posApiUrl: restaurants.posApiUrl,
       posCheckedAt: restaurants.posCheckedAt,
       posLastError: restaurants.posLastError,
@@ -33,6 +55,8 @@ export default async function PointsConfigPage() {
     .orderBy(asc(restaurants.name));
   const rewards = await listRewards(admin.organizationId);
   const program = await getLoyaltySettings(admin.organizationId);
+  // eslint-disable-next-line react-hooks/purity -- página del servidor: la hora de esta petición.
+  const now = Date.now();
 
   return (
     <>
@@ -83,7 +107,7 @@ export default async function PointsConfigPage() {
 
       <Section
         title="Conexión con SoftRestaurant"
-        description="Para dar puntos según la cuenta real de la mesa, sin depender del mesero. Usa la conexión de Yo Controlo de la sucursal: en Yo Controlo (panel.yocontrolo.com.mx) entra a Administración → Sucursales → «Llave para Cuéntanos», genera la llave y pega aquí la dirección y la llave que te muestra."
+        description="Para dar puntos según la cuenta real de la mesa, sin depender del mesero. Lo más directo: instala el conector en la PC donde está SoftRestaurant (un solo comando, solo lee). Si la sucursal ya tiene Yo Controlo, también puedes conectarla por ahí."
         className="mt-12"
       >
         {branches.length === 0 ? null : (
@@ -94,7 +118,11 @@ export default async function PointsConfigPage() {
                 branch={{
                   id: b.id,
                   name: b.name,
-                  connected: b.posConnected,
+                  connected: b.ycConnected,
+                  agentConnected: b.agentConnected,
+                  agentSeenLabel: b.agentSeenAt ? minutesAgo(b.agentSeenAt, now) : null,
+                  agentAlive: !!b.agentSeenAt && now - b.agentSeenAt.getTime() < 15 * 60_000,
+                  agentInfo: (b.agentInfo ?? null) as AgentInfo | null,
                   url: b.posApiUrl,
                   checkedAt: b.posCheckedAt ? b.posCheckedAt.toISOString() : null,
                   lastError: b.posLastError,

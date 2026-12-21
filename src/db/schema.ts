@@ -162,6 +162,14 @@ export const restaurants = pgTable(
     /** Última vez que se consultó Yo Controlo y el error, si lo hubo (para mostrarlo en el panel). */
     posCheckedAt: timestamp("pos_checked_at", { withTimezone: true }),
     posLastError: text("pos_last_error"),
+    /** Conector directo con SoftRestaurant (script en la PC del restaurante): hash de su llave. */
+    posAgentTokenHash: text("pos_agent_token_hash"),
+    /** Código de 6 dígitos para instalar el conector (hash) y hasta cuándo sirve. */
+    posAgentPairCodeHash: text("pos_agent_pair_code_hash"),
+    posAgentPairExpiresAt: timestamp("pos_agent_pair_expires_at", { withTimezone: true }),
+    /** Última vez que el conector mandó datos y lo que reportó (versión, base, error). */
+    posAgentSeenAt: timestamp("pos_agent_seen_at", { withTimezone: true }),
+    posAgentInfo: jsonb("pos_agent_info").$type<Record<string, unknown>>(),
     ...timestamps,
     /** Lo mantiene un trigger; la sincronización PC ↔ nube lo usa para saber qué cambió. */
     syncUpdatedAt: timestamp("sync_updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -171,6 +179,12 @@ export const restaurants = pgTable(
   (t) => [
     index("restaurants_organization_idx").on(t.organizationId),
     check("restaurants_spend_rate_positive", sql`${t.loyaltySpendPesos} > 0 and ${t.loyaltySpendPoints} > 0`),
+    uniqueIndex("restaurants_pos_agent_token_hash_key")
+      .on(t.posAgentTokenHash)
+      .where(sql`${t.posAgentTokenHash} is not null`),
+    index("restaurants_pos_agent_pair_code_idx")
+      .on(t.posAgentPairCodeHash)
+      .where(sql`${t.posAgentPairCodeHash} is not null`),
   ],
 );
 
@@ -448,6 +462,44 @@ export const loyaltyReceipts = pgTable(
       .where(sql`${t.ocrStatus} <> 'MATCH' and ${t.reviewedAt} is null`),
   ],
 );
+
+/** Cuentas cobradas o canceladas que mandó el conector directo de SoftRestaurant. */
+export const posChecks = pgTable(
+  "pos_checks",
+  {
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    /** Folio del ticket (numcheque, con serie): no cambia con el corte. */
+    checkKey: text("check_key").notNull(),
+    folio: text("folio").notNull(),
+    mesa: text("mesa"),
+    openedAt: timestamp("opened_at", { withTimezone: true }).notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    guests: integer("guests"),
+    totalCents: integer("total_cents").notNull(),
+    tipCents: integer("tip_cents").notNull().default(0),
+    cancelled: boolean("cancelled").notNull().default(false),
+    payments: jsonb("payments").$type<{ forma: string; monto: string }[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.restaurantId, t.checkKey] }),
+    index("pos_checks_restaurant_closed_idx").on(t.restaurantId, t.closedAt),
+  ],
+);
+
+/** La última foto de las mesas abiertas que mandó el conector. */
+export const posOpenTables = pgTable("pos_open_tables", {
+  restaurantId: uuid("restaurant_id")
+    .primaryKey()
+    .references(() => restaurants.id, { onDelete: "cascade" }),
+  capturedAt: timestamp("captured_at", { withTimezone: true }).notNull(),
+  tables: jsonb("tables")
+    .$type<{ mesa: string | null; folio: string | null; abiertoAt: string; total: string }[]>()
+    .notNull()
+    .default([]),
+});
 
 export type PosClaimStatus = "PENDING" | "AWARDED" | "NO_MATCH" | "LIMIT" | "EXPIRED";
 

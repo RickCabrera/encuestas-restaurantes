@@ -20,6 +20,7 @@ import {
 import { requestRedeemCode } from "@/lib/loyalty-otp";
 import { PosError, testPosConnection } from "@/lib/loyalty-pos";
 import { reviewReceipt } from "@/lib/loyalty-tickets";
+import { createAgentPairCode } from "@/lib/pos-agent";
 import { MAX_RATE_PESOS, MAX_RATE_POINTS } from "@/lib/loyalty-rate";
 
 export type LoyaltyActionState = ActionState & { balance?: number };
@@ -250,13 +251,13 @@ export async function saveSurveyPointsAction(_prev: ActionState, fd: FormData): 
   const wantsPos = updates.filter((u) => u.mode === "POS").map((u) => u.id);
   if (wantsPos.length) {
     const rows = await db
-      .select({ id: restaurants.id, name: restaurants.name, key: restaurants.posApiKey })
+      .select({ id: restaurants.id, name: restaurants.name, key: restaurants.posApiKey, agent: restaurants.posAgentTokenHash })
       .from(restaurants)
       .where(and(inArray(restaurants.id, wantsPos), eq(restaurants.organizationId, admin.organizationId)));
-    const missing = rows.filter((r) => !r.key);
+    const missing = rows.filter((r) => !r.key && !r.agent);
     if (missing.length) {
       return {
-        error: `Para usar SoftRestaurant, primero conecta Yo Controlo en ${missing.map((m) => m.name).join(", ")} (abajo, en "Conexión con SoftRestaurant").`,
+        error: `Para usar SoftRestaurant, primero conecta SoftRestaurant en ${missing.map((m) => m.name).join(", ")} (abajo, en "Conexión con SoftRestaurant").`,
       };
     }
   }
@@ -328,7 +329,7 @@ export async function disconnectPosAction(restaurantId: string) {
       posApiUrl: null,
       posApiKey: null,
       posLastError: null,
-      loyaltyEarnMode: sql`case when ${restaurants.loyaltyEarnMode} = 'POS' then 'FIXED'::loyalty_earn_mode else ${restaurants.loyaltyEarnMode} end`,
+      loyaltyEarnMode: sql`case when ${restaurants.loyaltyEarnMode} = 'POS' and ${restaurants.posAgentTokenHash} is null then 'FIXED'::loyalty_earn_mode else ${restaurants.loyaltyEarnMode} end`,
     })
     .where(and(eq(restaurants.id, restaurantId), eq(restaurants.organizationId, admin.organizationId)));
   logger.info("loyalty.pos_disconnected", { restaurantId });
@@ -347,4 +348,30 @@ export async function reviewReceiptAction(id: string, action: "ok" | "revoke"): 
   }
   revalidatePath("/admin/points", "layout");
   return { ok: true, message: action === "ok" ? "Marcado como revisado." : "Se quitaron los puntos de ese ticket." };
+}
+
+/** Código de 6 dígitos para instalar el conector directo de SoftRestaurant en esa sucursal. */
+export async function createSrAgentCodeAction(restaurantId: string) {
+  const admin = await requireAdmin();
+  if (!isUuid(restaurantId) || !admin.restaurantIds.includes(restaurantId)) return { error: "Sucursal no encontrada." };
+  const { code, expiresAt } = await createAgentPairCode(restaurantId, admin.organizationId);
+  logger.info("pos_agent.code_created", { restaurantId });
+  return { code, expiresAt: expiresAt.toISOString() };
+}
+
+/** Quita el conector directo: su llave deja de servir. Si la sucursal no tiene Yo Controlo, pasa a puntos fijos. */
+export async function disconnectSrAgentAction(restaurantId: string) {
+  const admin = await requireAdmin();
+  if (!isUuid(restaurantId) || !admin.restaurantIds.includes(restaurantId)) return;
+  await db
+    .update(restaurants)
+    .set({
+      posAgentTokenHash: null,
+      posAgentPairCodeHash: null,
+      posAgentPairExpiresAt: null,
+      loyaltyEarnMode: sql`case when ${restaurants.loyaltyEarnMode} = 'POS' and ${restaurants.posApiKey} is null then 'FIXED'::loyalty_earn_mode else ${restaurants.loyaltyEarnMode} end`,
+    })
+    .where(and(eq(restaurants.id, restaurantId), eq(restaurants.organizationId, admin.organizationId)));
+  logger.info("pos_agent.disconnected", { restaurantId });
+  revalidatePath("/admin/points", "layout");
 }

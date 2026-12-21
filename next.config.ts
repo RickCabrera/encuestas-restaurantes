@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Modo local: servidor autocontenido (.next/standalone) y el modo visible también en el navegador.
   ...(isLocal ? { output: "standalone" as const, env: { NEXT_PUBLIC_APP_MODE: "local" } } : {}),
+  // El conector de SoftRestaurant se sirve desde scripts/sr (src/app/sr): que entre en el build.
+  outputFileTracingIncludes: { "/sr/**": ["./scripts/sr/**"] },
   experimental: {
     serverActions: { bodySizeLimit: "2mb" },
   },
