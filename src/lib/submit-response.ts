@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { answers, loyaltyPosClaims, loyaltyReceipts, responses, surveys, userRestaurants, users } from "@/db/schema";
@@ -32,7 +32,16 @@ export const submitSchema = z.object({
   spend: z
     .object({
       amountCents: z.number().int().positive().max(MAX_SPEND_CENTS),
-      photo: z.string().max(MAX_RECEIPT_DATA_URL),
+      /** Obligatoria, salvo en las partes de una cuenta dividida: ahí viaja solo con la primera. */
+      photo: z.string().max(MAX_RECEIPT_DATA_URL).optional().nullable(),
+      /**
+       * Cuenta pagada en partes: `amountCents` es lo que pagó este comensal y `totalCents` el total del
+       * ticket. El id lo genera la tablet y es el mismo para todas las partes.
+       */
+      bill: z
+        .object({ id: z.uuid(), totalCents: z.number().int().positive().max(MAX_SPEND_CENTS) })
+        .optional()
+        .nullable(),
       capturedAt: z.iso.datetime().optional().nullable(),
       /** Lo que leyó el OCR de la tablet en la foto (ver src/lib/receipt-ocr.ts). */
       ocr: z
@@ -150,30 +159,37 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
   const tableRef = input.tableRef?.trim() || null;
 
   // Por consumo capturado por el mesero (solo desde una tablet, nunca desde el QR del comensal).
+  const rate = { pesos: r.loyaltySpendPesos, points: r.loyaltySpendPoints };
   let receipt: {
     amountCents: number;
-    photo: { data: Buffer; mime: string };
+    photo: { data: Buffer; mime: string } | null;
     capturedAt: Date | null;
     points: number;
     ocr: NonNullable<NonNullable<SubmitInput["spend"]>["ocr"]> | null;
+    bill: { id: string; totalCents: number } | null;
   } | null = null;
   if (mode === "WAITER" && ctx.channel === "KIOSK" && input.spend) {
-    const photo = decodeReceiptPhoto(input.spend.photo);
-    if (!photo) throw new SubmitError("La foto del ticket no es válida", 422);
-    const cap = input.spend.capturedAt ? new Date(input.spend.capturedAt) : null;
+    const sp = input.spend;
+    const photo = sp.photo ? decodeReceiptPhoto(sp.photo) : null;
+    if (sp.photo && !photo) throw new SubmitError("La foto del ticket no es válida", 422);
+    if (!photo && !sp.bill) throw new SubmitError("Falta la foto del ticket", 422);
+    const cap = sp.capturedAt ? new Date(sp.capturedAt) : null;
+    const amountCents = sp.bill ? Math.min(sp.amountCents, sp.bill.totalCents) : sp.amountCents;
     receipt = {
-      amountCents: input.spend.amountCents,
+      amountCents,
       photo,
       capturedAt: cap && Number.isFinite(cap.getTime()) ? cap : null,
-      points: pointsForSpend(input.spend.amountCents, { pesos: r.loyaltySpendPesos, points: r.loyaltySpendPoints }),
-      ocr: input.spend.ocr ?? null,
+      points: pointsForSpend(amountCents, rate),
+      ocr: sp.ocr ?? null,
+      bill: sp.bill ?? null,
     };
   }
 
   // Puntos que se dan ahora mismo (fijos o por ticket). En modo POS se dejan pendientes hasta que
-  // SoftRestaurant cobre la cuenta de la mesa.
-  const earnNow = mode === "FIXED" ? r.loyaltyPoints : mode === "WAITER" ? (receipt?.points ?? 0) : 0;
-  const wantsPoints = !!input.phone && programOn && (earnNow > 0 || (mode === "POS" && !!tableRef));
+  // SoftRestaurant cobre la cuenta de la mesa. En una cuenta dividida se recalculan dentro de la
+  // transacción con lo que de verdad le falta por pagar a la cuenta.
+  let earnNow = mode === "FIXED" ? r.loyaltyPoints : mode === "WAITER" ? (receipt?.points ?? 0) : 0;
+  let wantsPoints = !!input.phone && programOn && (earnNow > 0 || (mode === "POS" && !!tableRef));
   let loyalty: EarnResult | null = null;
   const inserted = await db.transaction(async (tx) => {
     const rows = await tx
@@ -195,6 +211,24 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
       .returning({ id: responses.id });
     if (rows.length === 0) return false; // carrera: ya existía
     if (normalized.length) await tx.insert(answers).values(normalized.map((a) => ({ ...a, responseId: input.id })));
+    if (receipt?.bill) {
+      // Cuenta en partes: lo que paga este comensal no puede pasar de lo que le falta a la cuenta, para
+      // que las partes siempre cuadren con el total del ticket (aunque la tablet reenvíe o se equivoque).
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`bill:${receipt.bill.id}`}, 0))`);
+      const [agg] = await tx
+        .select({
+          paid: sql<number>`coalesce(sum(${loyaltyReceipts.amountCents}), 0)::int`,
+          total: sql<number | null>`min(${loyaltyReceipts.billTotalCents})::int`,
+        })
+        .from(loyaltyReceipts)
+        .where(and(eq(loyaltyReceipts.restaurantId, survey.restaurantId), eq(loyaltyReceipts.billId, receipt.bill.id)));
+      const total = agg.total ?? receipt.bill.totalCents;
+      receipt.bill = { id: receipt.bill.id, totalCents: total };
+      receipt.amountCents = Math.max(0, Math.min(receipt.amountCents, total - agg.paid));
+      receipt.points = pointsForSpend(receipt.amountCents, rate);
+      earnNow = receipt.points;
+      wantsPoints = !!input.phone && programOn && earnNow > 0;
+    }
     const phone10 = wantsPoints ? normalizePhone(input.phone) : null;
     const verified =
       !wantsPoints ||
@@ -235,7 +269,8 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
         spendCents: receipt?.amountCents ?? null,
       });
     }
-    if (receipt) {
+    // Una parte que llega con la cuenta ya pagada no deja ticket (la encuesta sí se guarda).
+    if (receipt && receipt.amountCents > 0) {
       const earned = (loyalty as EarnResult | null)?.status === "earned";
       await tx.insert(loyaltyReceipts).values({
         restaurantId: survey.restaurantId,
@@ -245,12 +280,14 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
         tableRef,
         amountCents: receipt.amountCents,
         points: earned ? receipt.points : 0,
-        photoData: receipt.photo.data,
-        photoMime: receipt.photo.mime,
+        photoData: receipt.photo?.data ?? null,
+        photoMime: receipt.photo?.mime ?? null,
         capturedAt: receipt.capturedAt,
         ocrStatus: receipt.ocr?.status ?? "SKIPPED",
         ocrTotalCents: receipt.ocr?.totalGuess ?? null,
         ocrAmounts: receipt.ocr?.amounts ?? null,
+        billId: receipt.bill?.id ?? null,
+        billTotalCents: receipt.bill?.totalCents ?? null,
       });
     }
     return true;

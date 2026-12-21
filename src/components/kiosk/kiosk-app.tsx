@@ -10,17 +10,24 @@ import {
   type RunnerSurvey,
   type SubmitPayload,
   surveyGivesPoints,
+  uuid,
 } from "@/components/survey/types";
+import { pointsForSpend } from "@/lib/loyalty-rate";
+import { BillPart } from "./bill-part";
 import { Keypad } from "./keypad";
 import { KioskRedeem } from "./kiosk-redeem";
 import { warmUpOcr } from "./receipt-photo";
 import { type CapturedSpend, SpendCapture } from "./spend-capture";
 import { backgroundRefreshMs, isNightPause } from "./schedule";
-import { hashPin, type KioskConfig, kioskStore } from "./storage";
+import { hashPin, type KioskConfig, kioskStore, type OpenBill } from "./storage";
 
 // "table" es la pantalla de espera (la usa el mesero); "spend" es la captura del consumo y la foto
-// del ticket (modo "confiar en el mesero"); "welcome" y "survey" son del comensal.
-type Phase = "boot" | "pair" | "table" | "spend" | "welcome" | "survey";
+// del ticket (modo "confiar en el mesero"); "part" es cuánto pagó cada quien en una cuenta pagada en
+// partes; "welcome" y "survey" son del comensal.
+type Phase = "boot" | "pair" | "table" | "spend" | "part" | "welcome" | "survey";
+
+/** Consumo del comensal en turno. En una cuenta en partes: lo que pagó él y la cuenta a la que pertenece. */
+type CycleSpend = Omit<CapturedSpend, "photo"> & { photo: string | null; bill?: { id: string; totalCents: number } };
 /** Tiempo sin tocar nada en la captura del ticket antes de volver a la mesa (la cámara y el OCR tardan). */
 const SPEND_IDLE_MS = 3 * 60_000;
 
@@ -49,7 +56,9 @@ export function KioskApp() {
   // Mesa del comensal en turno; la escribe el mesero y se borra al volver a la pantalla de espera.
   const [table, setTable] = useState<string | null>(null);
   /** Consumo y foto del ticket del comensal en turno (modo mesero). */
-  const [spend, setSpend] = useState<CapturedSpend | null>(null);
+  const [spend, setSpend] = useState<CycleSpend | null>(null);
+  /** Cuenta que se está pagando en partes (también queda guardada en la tablet). */
+  const [bill, setBill] = useState<OpenBill | null>(null);
   const [waitKey, setWaitKey] = useState(0);
   const [runKey, setRunKey] = useState(0);
   const [pending, setPending] = useState(0);
@@ -162,7 +171,16 @@ export function KioskApp() {
       return;
     }
     if (cached) setConfig(cached);
-    setPhase("table");
+    // Una cuenta en partes que se quedó a medias (se recargó la página): se sigue donde iba.
+    const open = kioskStore.getBill();
+    if (open) {
+      setBill(open);
+      setTable(open.table);
+      setPhase("part");
+    } else {
+      kioskStore.setBill(null);
+      setPhase("table");
+    }
     /* eslint-enable react-hooks/set-state-in-effect */
     void refreshConfig();
     void flushQueue();
@@ -228,11 +246,21 @@ export function KioskApp() {
 
   const backToTable = useCallback(() => {
     clearTimers();
-    setPhase("table");
     setCycleSurvey(null);
-    setTable(null);
     setSpend(null);
     setRedeeming(false);
+    // Cuenta en partes con saldo: la tablet vuelve a "¿cuánto paga la siguiente persona?".
+    const open = kioskStore.getBill();
+    setBill(open);
+    if (open) {
+      setTable(open.table);
+      phaseRef.current = "part";
+      setPhase("part");
+      return;
+    }
+    kioskStore.setBill(null);
+    setPhase("table");
+    setTable(null);
     // Monta de nuevo el teclado de la mesa: el campo siempre vuelve vacío.
     setWaitKey((k) => k + 1);
     if (Date.now() - lastFetch.current > CONFIG_REFRESH_MS) void refreshConfig();
@@ -241,6 +269,8 @@ export function KioskApp() {
   const bumpIdle = useCallback(() => {
     if (!config) return;
     if (idleTimer.current) clearTimeout(idleTimer.current);
+    // La cuenta en partes espera a la siguiente persona sin límite (se cierra sola a las 3 horas).
+    if (phaseRef.current === "part") return;
     const ms = phaseRef.current === "spend" ? SPEND_IDLE_MS : config.restaurant.idleSeconds * 1000;
     idleTimer.current = setTimeout(backToTable, ms);
   }, [config, backToTable]);
@@ -285,12 +315,63 @@ export function KioskApp() {
     bumpIdle();
   };
 
-  const finishSpend = (s: CapturedSpend | null) => {
+  const finishSpend = (s: CapturedSpend | null, split = false) => {
+    if (s && split) {
+      // Se paga en partes: el total y la foto se guardan; cada comensal dirá cuánto pagó.
+      const now = Date.now();
+      const open: OpenBill = {
+        id: uuid(),
+        table,
+        totalCents: s.amountCents,
+        paidCents: 0,
+        parts: 0,
+        photo: s.photo,
+        capturedAt: s.capturedAt,
+        ocr: s.ocr,
+        startedAt: now,
+        touchedAt: now,
+      };
+      kioskStore.setBill(open);
+      setBill(open);
+      setSpend(null);
+      clearTimers();
+      phaseRef.current = "part";
+      setPhase("part");
+      return;
+    }
     setSpend(s);
     setCycleSurvey((cur) => (cur ? { ...cur, loyaltyPoints: s?.points ?? 0 } : cur));
     phaseRef.current = "welcome";
     setPhase("welcome");
     bumpIdle();
+  };
+
+  // Cuenta en partes: esta persona pagó `amountCents`; se le entrega la encuesta con sus puntos.
+  const startPart = (amountCents: number) => {
+    const current = config?.survey;
+    if (!bill || !current) return;
+    const rate = current.loyaltySpend ?? { pesos: 100, points: 10 };
+    const points = pointsForSpend(amountCents, rate);
+    setSpend({
+      amountCents,
+      points,
+      // La foto solo viaja con la primera parte que se envía.
+      photo: bill.photo,
+      capturedAt: bill.capturedAt,
+      ocr: bill.ocr,
+      bill: { id: bill.id, totalCents: bill.totalCents },
+    });
+    setTable(bill.table);
+    setCycleSurvey({ ...current, loyaltyPoints: points });
+    phaseRef.current = "welcome";
+    setPhase("welcome");
+    bumpIdle();
+  };
+
+  const closeBill = () => {
+    kioskStore.setBill(null);
+    setBill(null);
+    backToTable();
   };
 
   // El comensal tocó la bienvenida.
@@ -311,15 +392,28 @@ export function KioskApp() {
           ? {
               spend: {
                 amountCents: spend.amountCents,
-                photo: spend.photo,
+                ...(spend.photo ? { photo: spend.photo } : {}),
                 capturedAt: spend.capturedAt,
                 ocr: spend.ocr,
+                ...(spend.bill ? { bill: spend.bill } : {}),
               },
             }
           : {}),
       };
       queue.push({ payload: full, enqueuedAt: Date.now(), attempts: 0 });
       kioskStore.setQueue(queue);
+      if (spend?.bill) {
+        // Lo que pagó esta persona se resta de la cuenta; la foto ya va en camino con esta parte.
+        const open = kioskStore.getBill();
+        if (open && open.id === spend.bill.id) {
+          const paidCents = Math.min(open.totalCents, open.paidCents + spend.amountCents);
+          kioskStore.setBill(
+            paidCents >= open.totalCents
+              ? null
+              : { ...open, paidCents, parts: open.parts + 1, photo: null, touchedAt: Date.now() },
+          );
+        }
+      }
       setPending(queue.length);
       void flushQueue();
     },
@@ -439,9 +533,19 @@ export function KioskApp() {
         <SpendCapture
           table={table}
           rate={cycleSurvey.loyaltySpend ?? { pesos: 100, points: 10 }}
+          splitAllowed={!!cycleSurvey.loyaltySplitBills}
           onActivity={bumpIdle}
-          onDone={(s) => finishSpend(s)}
+          onDone={(s, split) => finishSpend(s, split)}
           onSkip={() => finishSpend(null)}
+        />
+      ) : phase === "part" && bill && config?.survey ? (
+        <BillPart
+          key={`${bill.id}:${bill.parts}`}
+          bill={bill}
+          rate={config.survey.loyaltySpend ?? { pesos: 100, points: 10 }}
+          onActivity={bumpIdle}
+          onContinue={startPart}
+          onClose={closeBill}
         />
       ) : phase === "welcome" && cycleSurvey && brand ? (
         <AttractScreen

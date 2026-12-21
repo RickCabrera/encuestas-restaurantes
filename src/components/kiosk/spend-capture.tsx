@@ -31,14 +31,18 @@ export type CapturedSpend = {
 export function SpendCapture({
   table,
   rate,
+  splitAllowed = false,
   onActivity,
   onDone,
   onSkip,
 }: {
   table: string | null;
   rate: SpendRate;
+  /** La sucursal deja pagar la cuenta en partes: se pregunta si se paga de una vez. */
+  splitAllowed?: boolean;
   onActivity: () => void;
-  onDone: (spend: CapturedSpend) => void;
+  /** `split`: la cuenta se paga en partes (cada comensal registrará lo que pagó). */
+  onDone: (spend: CapturedSpend, split: boolean) => void;
   onSkip: () => void;
 }) {
   const [amountText, setAmountText] = useState("");
@@ -104,17 +108,21 @@ export function SpendCapture({
     else fileRef.current?.click();
   };
 
-  const submit = () => {
+  const submit = (split = false) => {
     if (!amountCents || !photo || !capturedAt || checking) return;
     const c = check ?? { status: "SKIPPED" as const, amounts: [], totalGuess: null };
-    onDone({
-      amountCents,
-      points,
-      photo: photo.dataUrl,
-      capturedAt,
-      ocr: { status: c.status, amounts: c.amounts, totalGuess: c.totalGuess },
-    });
+    onDone(
+      {
+        amountCents,
+        points,
+        photo: photo.dataUrl,
+        capturedAt,
+        ocr: { status: c.status, amounts: c.amounts, totalGuess: c.totalGuess },
+      },
+      split,
+    );
   };
+  const ready = !!amountCents && !!photo && !checking;
 
   const verified = check?.status === "MATCH" && !photo?.blurry;
 
@@ -127,7 +135,8 @@ export function SpendCapture({
       <p className="text-lg text-ink-soft">{table ? `Mesa ${table}` : "Sin mesa"}</p>
       <h1 className="mt-1 text-center font-display text-4xl font-semibold">Consumo del comensal</h1>
       <p className="mt-2 max-w-md text-center text-[17px] text-ink-soft">
-        Escribe lo que pagó y toma una foto nítida del ticket donde se vea el total. {rateLabel(rate)}.
+        {splitAllowed ? "Escribe el total de la cuenta" : "Escribe lo que pagó"} y toma una foto nítida del ticket donde se vea el
+        total. {rateLabel(rate)}.
       </p>
 
       <div className="mt-7 w-full max-w-md">
@@ -154,7 +163,7 @@ export function SpendCapture({
           {amountText && !amountCents
             ? "Escribe un monto válido, por ejemplo 350 o 1250.50"
             : amountCents
-              ? `= ${points.toLocaleString("es-MX")} ${points === 1 ? "punto" : "puntos"}`
+              ? `= ${points.toLocaleString("es-MX")} ${points === 1 ? "punto" : "puntos"}${splitAllowed ? " si la paga una sola persona" : ""}`
               : ""}
         </p>
       </div>
@@ -220,20 +229,47 @@ export function SpendCapture({
       </div>
 
       <div className="mt-8 grid w-full max-w-md gap-3">
-        <button
-          type="button"
-          onClick={submit}
-          disabled={!amountCents || !photo || checking}
-          className={`h-16 rounded-2xl text-xl font-semibold disabled:opacity-40 ${
-            verified ? "bg-basil text-white" : "border-2 border-mustard bg-surface text-ink"
-          }`}
-        >
-          {checking
-            ? "Revisando el ticket…"
-            : verified || !photo || !amountCents
-              ? "Entregar al comensal"
-              : "Mandar para revisión y entregar"}
-        </button>
+        {splitAllowed ? (
+          <>
+            <p className="text-center text-xl font-semibold text-ink">¿Se paga de una vez?</p>
+            {ready && !verified ? (
+              <p className="-mt-2 text-center text-[15px] text-ink-soft">El ticket quedará para revisión en el panel.</p>
+            ) : null}
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => submit(false)}
+                disabled={!ready}
+                className="h-20 rounded-2xl bg-basil px-3 text-lg leading-tight font-semibold text-white disabled:opacity-40"
+              >
+                {checking ? "Revisando…" : "Sí, paga una sola persona"}
+              </button>
+              <button
+                type="button"
+                onClick={() => submit(true)}
+                disabled={!ready}
+                className="h-20 rounded-2xl border-2 border-basil bg-surface px-3 text-lg leading-tight font-semibold text-ink disabled:opacity-40"
+              >
+                {checking ? "Revisando…" : "No, se paga en partes"}
+              </button>
+            </div>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => submit()}
+            disabled={!amountCents || !photo || checking}
+            className={`h-16 rounded-2xl text-xl font-semibold disabled:opacity-40 ${
+              verified ? "bg-basil text-white" : "border-2 border-mustard bg-surface text-ink"
+            }`}
+          >
+            {checking
+              ? "Revisando el ticket…"
+              : verified || !photo || !amountCents
+                ? "Entregar al comensal"
+                : "Mandar para revisión y entregar"}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {

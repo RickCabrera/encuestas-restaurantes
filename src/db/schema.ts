@@ -151,11 +151,13 @@ export const restaurants = pgTable(
     loyaltyPoints: integer("loyalty_points").notNull().default(0),
     /** Cuántas veces al día puede ganar puntos un mismo celular en esta sucursal (lo elige el administrador). */
     loyaltyEarnsPerDay: integer("loyalty_earns_per_day").notNull().default(1),
-    /** Cómo se ganan los puntos en esta sucursal (fijos o por consumo). */
+    /** Cómo se ganan los puntos en esta sucursal (fijos o por consumo). Lo elige el equipo de Cuéntanos. */
     loyaltyEarnMode: loyaltyEarnMode("loyalty_earn_mode").notNull().default("FIXED"),
     /** Por consumo: cada `loyaltySpendPesos` pesos dan `loyaltySpendPoints` puntos (p. ej. 100 → 10). */
     loyaltySpendPesos: integer("loyalty_spend_pesos").notNull().default(100),
     loyaltySpendPoints: integer("loyalty_spend_points").notNull().default(10),
+    /** Modo mesero: la tablet deja pagar la cuenta en partes (cada comensal registra lo que pagó). */
+    loyaltySplitBills: boolean("loyalty_split_bills").notNull().default(false),
     /** Modo POS: API de Yo Controlo y llave de solo lectura de la sucursal. */
     posApiUrl: text("pos_api_url"),
     posApiKey: text("pos_api_key"),
@@ -453,6 +455,12 @@ export const loyaltyReceipts = pgTable(
     /** POS: folio(s) de la cuenta en SoftRestaurant. */
     posRef: text("pos_ref"),
     posDetail: jsonb("pos_detail").$type<Record<string, unknown>>(),
+    /**
+     * Cuenta pagada en partes (modo mesero): todas las partes de la misma cuenta comparten bill_id (lo
+     * genera la tablet). La foto viaja solo con la primera parte. Las partes nunca suman más que el total.
+     */
+    billId: uuid("bill_id"),
+    billTotalCents: integer("bill_total_cents"),
     ...timestamps,
   },
   (t) => [
@@ -460,6 +468,13 @@ export const loyaltyReceipts = pgTable(
     index("loyalty_receipts_to_review_idx")
       .on(t.restaurantId, t.createdAt)
       .where(sql`${t.ocrStatus} <> 'MATCH' and ${t.reviewedAt} is null`),
+    index("loyalty_receipts_bill_idx")
+      .on(t.restaurantId, t.billId)
+      .where(sql`${t.billId} is not null`),
+    check(
+      "loyalty_receipts_bill_total_check",
+      sql`${t.billId} is null or (${t.billTotalCents} is not null and ${t.amountCents} <= ${t.billTotalCents})`,
+    ),
   ],
 );
 

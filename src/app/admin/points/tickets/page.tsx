@@ -97,6 +97,17 @@ export default async function TicketsPage({ searchParams }: { searchParams: Prom
                   ) : null}
                   {r.points > 0 ? <Badge tone="green">+{r.points.toLocaleString("es-MX")} pts</Badge> : <Badge>Sin puntos</Badge>}
                 </div>
+                {r.billId && r.billTotalCents ? (
+                  <p className="text-ink-soft">
+                    Su parte de una cuenta de <strong className="text-ink">{formatPesos(r.billTotalCents)}</strong> pagada en
+                    partes ({r.billParts ?? 1} {r.billParts === 1 ? "registrada" : "registradas"},{" "}
+                    {formatPesos(r.billPaidCents ?? 0)}
+                    {(r.billPaidCents ?? 0) < r.billTotalCents
+                      ? `; faltó registrar ${formatPesos(r.billTotalCents - (r.billPaidCents ?? 0))}`
+                      : ", cuadra con el total"}
+                    )
+                  </p>
+                ) : null}
                 {r.source === "WAITER" && r.ocrStatus === "MISMATCH" && r.ocrTotalCents ? (
                   <p className="text-ink-soft">
                     El ticket parece decir <strong className="text-ink">{formatPesos(r.ocrTotalCents)}</strong>

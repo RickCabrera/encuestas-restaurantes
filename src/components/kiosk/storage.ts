@@ -20,10 +20,33 @@ export type KioskConfig = {
 
 export type QueueItem = { payload: SubmitPayload; enqueuedAt: number; attempts: number };
 
+/**
+ * Cuenta que se está pagando en partes (modo mesero): el mesero capturó el total y la foto una vez y
+ * cada comensal registra lo que pagó. Vive en la tablet hasta que se termina de pagar o se cierra.
+ */
+export type OpenBill = {
+  id: string;
+  table: string | null;
+  totalCents: number;
+  /** Lo que ya registraron los comensales que contestaron. */
+  paidCents: number;
+  parts: number;
+  /** La foto viaja con la primera parte; después se borra de aquí. */
+  photo: string | null;
+  capturedAt: string;
+  ocr: { status: "MATCH" | "MISMATCH" | "UNREADABLE" | "SKIPPED"; amounts: number[]; totalGuess: number | null };
+  startedAt: number;
+  touchedAt: number;
+};
+
+/** Una cuenta en partes que nadie toca en este tiempo se cierra sola (el turno ya pasó). */
+export const OPEN_BILL_MAX_IDLE_MS = 3 * 60 * 60_000;
+
 const K = {
   token: "kiosk:token",
   config: "kiosk:config",
   queue: "kiosk:queue",
+  bill: "kiosk:bill",
 };
 
 function read<T>(key: string): T | null {
@@ -51,7 +74,13 @@ export const kioskStore = {
   setConfig: (c: KioskConfig | null) => write(K.config, c),
   getQueue: () => read<QueueItem[]>(K.queue) ?? [],
   setQueue: (q: QueueItem[]) => write(K.queue, q),
+  getBill: () => {
+    const b = read<OpenBill>(K.bill);
+    return b && Date.now() - b.touchedAt < OPEN_BILL_MAX_IDLE_MS && b.paidCents < b.totalCents ? b : null;
+  },
+  setBill: (b: OpenBill | null) => write(K.bill, b),
   clearAll: () => {
+    write(K.bill, null);
     write(K.token, null);
     write(K.config, null);
     write(K.queue, null);

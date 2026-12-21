@@ -34,7 +34,16 @@ export async function listReceipts(user: SessionUser, view: "review" | "all") {
       tableRef: loyaltyReceipts.tableRef,
       amountCents: loyaltyReceipts.amountCents,
       points: loyaltyReceipts.points,
-      hasPhoto: sql<boolean>`${loyaltyReceipts.photoData} is not null`,
+      // En una cuenta dividida la foto viaja solo con la primera parte: las demás muestran esa.
+      hasPhoto: sql<boolean>`(${loyaltyReceipts.photoData} is not null or exists (
+        select 1 from loyalty_receipts b where b.restaurant_id = ${loyaltyReceipts.restaurantId}
+          and b.bill_id = ${loyaltyReceipts.billId} and b.photo_data is not null))`,
+      billId: loyaltyReceipts.billId,
+      billTotalCents: loyaltyReceipts.billTotalCents,
+      billPaidCents: sql<number | null>`(select sum(b.amount_cents)::int from loyalty_receipts b
+        where b.restaurant_id = ${loyaltyReceipts.restaurantId} and b.bill_id = ${loyaltyReceipts.billId})`,
+      billParts: sql<number | null>`(select count(*)::int from loyalty_receipts b
+        where b.restaurant_id = ${loyaltyReceipts.restaurantId} and b.bill_id = ${loyaltyReceipts.billId})`,
       ocrStatus: loyaltyReceipts.ocrStatus,
       ocrTotalCents: loyaltyReceipts.ocrTotalCents,
       reviewedAt: loyaltyReceipts.reviewedAt,

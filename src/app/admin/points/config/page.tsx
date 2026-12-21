@@ -7,27 +7,9 @@ import { requireAdmin } from "@/lib/auth";
 import { restaurantScope } from "@/lib/authz";
 import { EXPIRY_OPTIONS, getLoyaltySettings, listRewards, MAX_EARNS_PER_DAY, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
-import {
-  AddReward,
-  type AgentInfo,
-  LoyaltyProgramForm,
-  PosConnectionForm,
-  RewardRowActions,
-  SurveyPointsForm,
-} from "./config-forms";
+import { AddReward, LoyaltyProgramForm, RewardRowActions, SurveyPointsForm } from "./config-forms";
 
 export const metadata = { title: "Premios y configuración de puntos" };
-
-function minutesAgo(d: Date, now: number) {
-  const m = Math.max(0, Math.round((now - d.getTime()) / 60_000));
-  return m < 1
-    ? "hace menos de un minuto"
-    : m === 1
-      ? "hace 1 minuto"
-      : m < 120
-        ? `hace ${m} minutos`
-        : `hace ${Math.round(m / 60)} horas`;
-}
 
 export default async function PointsConfigPage() {
   const admin = await requireAdmin();
@@ -40,14 +22,8 @@ export default async function PointsConfigPage() {
       loyaltyEarnMode: restaurants.loyaltyEarnMode,
       loyaltySpendPesos: restaurants.loyaltySpendPesos,
       loyaltySpendPoints: restaurants.loyaltySpendPoints,
+      loyaltySplitBills: restaurants.loyaltySplitBills,
       posConnected: sql<boolean>`(${restaurants.posApiKey} is not null or ${restaurants.posAgentTokenHash} is not null)`,
-      ycConnected: sql<boolean>`${restaurants.posApiKey} is not null`,
-      agentConnected: sql<boolean>`${restaurants.posAgentTokenHash} is not null`,
-      agentSeenAt: restaurants.posAgentSeenAt,
-      agentInfo: restaurants.posAgentInfo,
-      posApiUrl: restaurants.posApiUrl,
-      posCheckedAt: restaurants.posCheckedAt,
-      posLastError: restaurants.posLastError,
       active: restaurants.active,
     })
     .from(restaurants)
@@ -55,8 +31,6 @@ export default async function PointsConfigPage() {
     .orderBy(asc(restaurants.name));
   const rewards = await listRewards(admin.organizationId);
   const program = await getLoyaltySettings(admin.organizationId);
-  // eslint-disable-next-line react-hooks/purity -- página del servidor: la hora de esta petición.
-  const now = Date.now();
 
   return (
     <>
@@ -94,42 +68,14 @@ export default async function PointsConfigPage() {
 
       <Section
         title="Cómo se ganan los puntos"
-        description={`Por sucursal: puntos fijos por encuesta (máximo ${MAX_POINTS_PER_SURVEY.toLocaleString(
+        description={`Por sucursal. Si son puntos fijos por encuesta (máximo ${MAX_POINTS_PER_SURVEY.toLocaleString(
           "es-MX",
-        )}; con 0 la encuesta no pide el celular) o según lo que consumió el comensal. Por consumo, el mesero escribe el total en la tablet y toma foto del ticket (la tablet lo revisa sola), o el total sale de la cuenta de la mesa en SoftRestaurant. En "Veces por día" eliges cuántas veces al día puede ganar puntos un mismo celular en esa sucursal.`}
+        )}; con 0 la encuesta no pide el celular) eliges cuántos; si son por consumo, cuántos puntos da cada tantos pesos. En "Veces por día" eliges cuántas veces al día puede ganar puntos un mismo celular en esa sucursal.`}
       >
         {branches.length === 0 ? (
           <EmptyState title="Aún no hay restaurantes" />
         ) : (
           <SurveyPointsForm branches={branches} max={MAX_POINTS_PER_SURVEY} maxPerDay={MAX_EARNS_PER_DAY} />
-        )}
-      </Section>
-
-      <Section
-        title="Conexión con SoftRestaurant"
-        description="Para dar puntos según la cuenta real de la mesa, sin depender del mesero. Lo más directo: instala el conector en la PC donde está SoftRestaurant (un solo comando, solo lee). Si la sucursal ya tiene Yo Controlo, también puedes conectarla por ahí."
-        className="mt-12"
-      >
-        {branches.length === 0 ? null : (
-          <div className="space-y-4">
-            {branches.map((b) => (
-              <PosConnectionForm
-                key={b.id}
-                branch={{
-                  id: b.id,
-                  name: b.name,
-                  connected: b.ycConnected,
-                  agentConnected: b.agentConnected,
-                  agentSeenLabel: b.agentSeenAt ? minutesAgo(b.agentSeenAt, now) : null,
-                  agentAlive: !!b.agentSeenAt && now - b.agentSeenAt.getTime() < 15 * 60_000,
-                  agentInfo: (b.agentInfo ?? null) as AgentInfo | null,
-                  url: b.posApiUrl,
-                  checkedAt: b.posCheckedAt ? b.posCheckedAt.toISOString() : null,
-                  lastError: b.posLastError,
-                }}
-              />
-            ))}
-          </div>
         )}
       </Section>
 

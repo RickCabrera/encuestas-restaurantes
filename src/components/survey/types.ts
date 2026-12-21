@@ -25,6 +25,8 @@ export type RunnerSurvey = {
   loyaltyMode?: "FIXED" | "WAITER" | "POS";
   /** Por consumo: cada `pesos` pesos dan `points` puntos. */
   loyaltySpend?: { pesos: number; points: number };
+  /** Modo mesero: la tablet deja pagar la cuenta en partes (cada comensal registra lo que pagó). */
+  loyaltySplitBills?: boolean;
 };
 
 export type RunnerRestaurant = {
@@ -49,8 +51,11 @@ export type SubmitPayload = {
   /** Modo WAITER: consumo y foto del ticket que capturó el mesero. */
   spend?: {
     amountCents: number;
-    photo: string;
+    /** En una cuenta dividida solo la primera parte trae la foto. */
+    photo?: string | null;
     capturedAt?: string | null;
+    /** Cuenta pagada en partes: `amountCents` es lo que pagó este comensal. */
+    bill?: { id: string; totalCents: number } | null;
     ocr?: { status: "MATCH" | "MISMATCH" | "UNREADABLE" | "SKIPPED"; amounts?: number[]; totalGuess?: number | null } | null;
   } | null;
   website?: string; // honeypot

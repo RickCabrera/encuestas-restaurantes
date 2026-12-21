@@ -383,3 +383,80 @@ describe("modo SoftRestaurant: cuentas reales de una mesa (forma que devuelve Yo
     expect(matchVisit(otras, "12", new Date("2026-12-20T20:20:00Z"), later).group?.folios).toEqual(["9242"]);
   });
 });
+
+describe("modo mesero: cuenta pagada en partes", () => {
+  const BILL = randomUUID();
+  const part = (amountCents: number, extra: Record<string, unknown> = {}, bill = BILL, totalCents = 120_000) => ({
+    spend: {
+      amountCents,
+      bill: { id: bill, totalCents },
+      ocr: { status: "MATCH" as const, amounts: [totalCents], totalGuess: totalCents },
+      ...extra,
+    },
+  });
+
+  it("cada quien gana por lo que pagó y la foto solo viaja con la primera parte", async () => {
+    const c = await setup("WAITER", { loyaltySplitBills: true });
+    await kiosk(c, { phone: PHONE, tableRef: "7", ...part(50_000, { photo: JPEG }) });
+    await kiosk(c, { phone: PHONE2, tableRef: "7", ...part(40_000) });
+    await kiosk(c, { phone: PHONE3, tableRef: "7", ...part(30_000) });
+    expect(await getBalance(c.org.id, PHONE)).toBe(50);
+    expect(await getBalance(c.org.id, PHONE2)).toBe(40);
+    expect(await getBalance(c.org.id, PHONE3)).toBe(30);
+    const rows = await db.select().from(s.loyaltyReceipts).where(eq(s.loyaltyReceipts.billId, BILL));
+    expect(rows).toHaveLength(3);
+    expect(rows.reduce((t, r) => t + r.amountCents, 0)).toBe(120_000);
+    expect(rows.every((r) => r.billTotalCents === 120_000)).toBe(true);
+    expect(rows.filter((r) => r.photoData)).toHaveLength(1);
+    // En el panel cada parte muestra la foto de la cuenta y cuánto se ha pagado.
+    const list = await listReceipts(c.admin, "all");
+    expect(list.every((r) => r.hasPhoto && r.billPaidCents === 120_000 && r.billParts === 3)).toBe(true);
+  });
+
+  it("lo que paga uno nunca pasa de lo que falta: las partes cuadran con el total", async () => {
+    const c = await setup("WAITER", { loyaltySplitBills: true });
+    await kiosk(c, { phone: PHONE, ...part(100_000, { photo: JPEG }) });
+    // Dice que pagó 50,000 pero solo faltaban 20,000: se le cuentan 20,000.
+    await kiosk(c, { phone: PHONE2, ...part(50_000) });
+    // La cuenta ya está pagada: esta parte no da puntos.
+    const res = await kiosk(c, { phone: PHONE3, ...part(10_000) });
+    expect(await getBalance(c.org.id, PHONE2)).toBe(20);
+    expect(res.loyalty).toBeNull();
+    const rows = await db.select().from(s.loyaltyReceipts).where(eq(s.loyaltyReceipts.billId, BILL));
+    expect(rows.reduce((t, r) => t + r.amountCents, 0)).toBe(120_000);
+  });
+
+  it("el total es el de la primera parte aunque una parte posterior diga otro", async () => {
+    const c = await setup("WAITER", { loyaltySplitBills: true });
+    await kiosk(c, { phone: PHONE, ...part(60_000, { photo: JPEG }) });
+    await kiosk(c, { phone: PHONE2, ...part(500_000, {}, BILL, 900_000) });
+    expect(await getBalance(c.org.id, PHONE2)).toBe(60);
+  });
+
+  it("quien no deja celular también descuenta su parte (para que la cuenta cuadre)", async () => {
+    const c = await setup("WAITER", { loyaltySplitBills: true });
+    await kiosk(c, { ...part(70_000, { photo: JPEG }) });
+    await kiosk(c, { phone: PHONE, ...part(90_000) });
+    expect(await getBalance(c.org.id, PHONE)).toBe(50);
+  });
+
+  it("sin cuenta en partes sigue exigiendo la foto", async () => {
+    const c = await setup("WAITER");
+    await expect(kiosk(c, { phone: PHONE, spend: { amountCents: 10_000 } })).rejects.toThrow(SubmitError);
+  });
+
+  it("las partes de cuentas distintas no se mezclan", async () => {
+    const c = await setup("WAITER", { loyaltySplitBills: true });
+    const other = randomUUID();
+    await kiosk(c, { phone: PHONE, ...part(120_000, { photo: JPEG }) });
+    await kiosk(c, { phone: PHONE2, ...part(30_000, { photo: JPEG }, other, 30_000) });
+    expect(await getBalance(c.org.id, PHONE2)).toBe(30);
+  });
+
+  it("la tablet sabe si la sucursal deja dividir la cuenta (solo en modo mesero)", async () => {
+    const c = await setup("WAITER", { loyaltySplitBills: true });
+    expect((await getActiveRunnerSurvey(c.r.restaurant.id))?.loyaltySplitBills).toBe(true);
+    await db.update(s.restaurants).set({ loyaltyEarnMode: "FIXED" }).where(eq(s.restaurants.id, c.r.restaurant.id));
+    expect((await getActiveRunnerSurvey(c.r.restaurant.id))?.loyaltySplitBills).toBe(false);
+  });
+});

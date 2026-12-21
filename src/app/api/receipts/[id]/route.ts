@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import { loyaltyReceipts } from "@/db/schema";
 import { getSessionUser } from "@/lib/auth";
@@ -15,9 +15,22 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   if (!isUuid(id)) return new Response("No encontrado", { status: 404 });
   const r = await db.query.loyaltyReceipts.findFirst({
     where: eq(loyaltyReceipts.id, id),
-    columns: { restaurantId: true, photoData: true, photoMime: true },
+    columns: { restaurantId: true, photoData: true, photoMime: true, billId: true },
   });
-  if (!r || !canAccessRestaurant(user, r.restaurantId) || !r.photoData || !r.photoMime) {
+  if (!r || !canAccessRestaurant(user, r.restaurantId)) return new Response("No encontrado", { status: 404 });
+  // Parte de una cuenta dividida: la foto la trae la primera parte de esa cuenta.
+  if (!r.photoData && r.billId) {
+    const first = await db.query.loyaltyReceipts.findFirst({
+      where: and(
+        eq(loyaltyReceipts.restaurantId, r.restaurantId),
+        eq(loyaltyReceipts.billId, r.billId),
+        isNotNull(loyaltyReceipts.photoData),
+      ),
+      columns: { photoData: true, photoMime: true },
+    });
+    if (first) Object.assign(r, first);
+  }
+  if (!r.photoData || !r.photoMime) {
     return new Response("No encontrado", { status: 404 });
   }
   return new Response(new Uint8Array(r.photoData), {

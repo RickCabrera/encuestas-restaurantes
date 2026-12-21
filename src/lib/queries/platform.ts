@@ -1,7 +1,16 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { demoRequests, installations, organizations, payments, users, type DemoRequestStatus, type PcMode } from "@/db/schema";
+import {
+  demoRequests,
+  installations,
+  organizations,
+  payments,
+  restaurants,
+  users,
+  type DemoRequestStatus,
+  type PcMode,
+} from "@/db/schema";
 import { billingStatus, periodOf, type BillingStatus } from "@/lib/billing";
 import { APP_TIMEZONE, dayInTz } from "@/lib/dates";
 
@@ -108,6 +117,31 @@ export async function listClientRestaurants(orgId: string) {
     order by r.name
   `);
   return rows.map((r) => ({ ...r, tablets: Number(r.tablets), responses30: Number(r.responses30) }));
+}
+
+/** Puntos de cada sucursal del cliente: modo, tasa y conexión con SoftRestaurant (para el equipo de Cuéntanos). */
+export async function listClientPointsBranches(orgId: string) {
+  return db
+    .select({
+      id: restaurants.id,
+      name: restaurants.name,
+      active: restaurants.active,
+      mode: restaurants.loyaltyEarnMode,
+      points: restaurants.loyaltyPoints,
+      ratePesos: restaurants.loyaltySpendPesos,
+      ratePoints: restaurants.loyaltySpendPoints,
+      split: restaurants.loyaltySplitBills,
+      ycConnected: sql<boolean>`${restaurants.posApiKey} is not null`,
+      agentConnected: sql<boolean>`${restaurants.posAgentTokenHash} is not null`,
+      agentSeenAt: restaurants.posAgentSeenAt,
+      agentInfo: restaurants.posAgentInfo,
+      posApiUrl: restaurants.posApiUrl,
+      posCheckedAt: restaurants.posCheckedAt,
+      posLastError: restaurants.posLastError,
+    })
+    .from(restaurants)
+    .where(eq(restaurants.organizationId, orgId))
+    .orderBy(asc(restaurants.name));
 }
 
 export async function listClientUsers(orgId: string) {

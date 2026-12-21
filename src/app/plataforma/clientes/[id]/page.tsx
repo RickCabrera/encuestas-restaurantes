@@ -20,6 +20,7 @@ import { isProtectedOrgName } from "@/lib/orgs";
 import {
   clientBillingStatus,
   getClientOrg,
+  listClientPointsBranches,
   listClientRestaurants,
   listClients,
   listClientUsers,
@@ -27,6 +28,19 @@ import {
 } from "@/lib/queries/platform";
 import { LinkModal } from "../../link-modal";
 import { PcModePicker } from "./pc-mode";
+import { type AgentInfo, EarnModeForm, PosConnectionForm } from "./points-config";
+import { EARN_MODE_LABEL, rateLabel } from "@/lib/loyalty-rate";
+
+function minutesAgo(d: Date, now: number) {
+  const m = Math.max(0, Math.round((now - d.getTime()) / 60_000));
+  return m < 1
+    ? "hace menos de un minuto"
+    : m === 1
+      ? "hace 1 minuto"
+      : m < 120
+        ? `hace ${m} minutos`
+        : `hace ${Math.round(m / 60)} horas`;
+}
 
 export const metadata = { title: "Cliente" };
 
@@ -35,13 +49,16 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
   if (!isUuid(id)) notFound();
   const org = await getClientOrg(id);
   if (!org) notFound();
-  const [[summary], restaurants, people, billing, pcs] = await Promise.all([
+  const [[summary], restaurants, people, billing, pcs, pointsBranches] = await Promise.all([
     listClients({ id }),
     listClientRestaurants(id),
     listClientUsers(id),
     clientBillingStatus(org),
     listInstallations(id),
+    listClientPointsBranches(id),
   ]);
+  // eslint-disable-next-line react-hooks/purity -- página del servidor: la hora de esta petición.
+  const now = Date.now();
   const isDemo = isProtectedOrgName(org.name);
   const billingTone = billing.status === "PAID" ? "green" : billing.status === "OVERDUE" ? "red" : "amber";
 
@@ -105,6 +122,55 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
       >
         <PcModePicker orgId={org.id} mode={org.pcMode} />
       </Section>
+
+      {pointsBranches.length ? (
+        <Section
+          title="Puntos por sucursal"
+          description="Cómo gana puntos el comensal en cada sucursal. Lo elige el equipo de Cuéntanos: fijos por encuesta, por consumo que captura el mesero (con foto del ticket) o por consumo desde SoftRestaurant (conector directo o Yo Controlo)."
+        >
+          <div className="space-y-4">
+            {pointsBranches.map((b) => {
+              const posConnected = b.ycConnected || b.agentConnected;
+              return (
+                <div key={b.id} className="space-y-3">
+                  <div className="panel p-4 sm:p-5">
+                    <p className="mb-3 font-display text-lg font-semibold">
+                      {b.name} {b.active ? null : <Badge>Inactivo</Badge>}
+                    </p>
+                    <EarnModeForm
+                      branch={{
+                        id: b.id,
+                        name: b.name,
+                        mode: b.mode,
+                        posConnected,
+                        split: b.split,
+                        rateLabel:
+                          b.mode === "FIXED"
+                            ? `${EARN_MODE_LABEL.FIXED}: ${b.points} por encuesta`
+                            : rateLabel({ pesos: b.ratePesos, points: b.ratePoints }),
+                      }}
+                    />
+                  </div>
+                  <PosConnectionForm
+                    branch={{
+                      id: b.id,
+                      name: `${b.name} · conexión con SoftRestaurant`,
+                      connected: b.ycConnected,
+                      agentConnected: b.agentConnected,
+                      agentSeenLabel: b.agentSeenAt ? minutesAgo(b.agentSeenAt, now) : null,
+                      agentAlive: !!b.agentSeenAt && now - b.agentSeenAt.getTime() < 15 * 60_000,
+                      agentInfo: (b.agentInfo ?? null) as AgentInfo | null,
+                      url: b.posApiUrl,
+                      checkedAt: b.posCheckedAt ? b.posCheckedAt.toISOString() : null,
+                      lastError: b.posLastError,
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+      ) : null}
 
       <Section title="Datos del cliente" description="Para saber a quién llamar. Solo los ve el equipo de Cuéntanos.">
         <div className="panel p-5">

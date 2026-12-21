@@ -120,6 +120,13 @@
       "when": 1797843600000,
       "tag": "0016_pos_sr_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797847200000,
+      "tag": "0017_loyalty_split_bills",
+      "breakpoints": true
     }
   ]
 }
