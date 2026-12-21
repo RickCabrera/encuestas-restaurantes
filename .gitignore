@@ -52,3 +52,6 @@ next-env.d.ts
 
 # instalador de Windows: descargas y paquete (docs/INSTALAR-PC.md)
 /installer/build/
+
+# OCR del ticket (se copia de node_modules en cada build: scripts/copy-ocr-assets.mjs)
+/public/ocr/

@@ -115,6 +115,16 @@ Los comensales pueden ganar puntos al contestar la encuesta (QR o tablet). Al fi
 
 En el celular del comensal se muestra cuántos puntos ganó y su saldo. En la tablet solo se confirma el celular (la respuesta se envía en segundo plano).
 
+### Puntos por consumo
+
+Cada sucursal elige en **Puntos → Premios y configuración → Cómo se ganan los puntos**:
+
+- **Puntos fijos por encuesta** (como siempre).
+- **Por consumo, lo captura el mesero:** se configura la tasa (p. ej. cada $100 = 10 puntos; $350 dan 35). En la tablet, después de la mesa, el mesero escribe el total que pagó el comensal y toma la foto del ticket con la cámara de la tablet. La tablet revisa que la foto esté nítida y lee el ticket: si el monto aparece, queda **verificado ✓**; si no, puede tomar otra foto, usar el total que leyó, o mandarlo **para revisión**. Sin ticket la encuesta no da puntos. Desde el QR de la mesa no se ganan puntos en este modo.
+- **Por consumo, desde SoftRestaurant:** primero conecta la sucursal en **Conexión con SoftRestaurant** (en Yo Controlo: Sucursales → **Llave para Cuéntanos**; pega la dirección y la llave). El comensal deja su celular (tablet o QR de la mesa) y los puntos se suman solos cuando SoftRestaurant cobra la cuenta de esa mesa. Si la cuenta se dividió (15-A, 15-B) o se pagó en partes, el total se reparte en partes iguales entre las personas de la mesa, y cada celular gana su parte (no más celulares que personas, y uno solo por celular). Si en 24 h no aparece la cuenta cobrada, se vence sin puntos.
+
+**Puntos → Tickets** muestra solo los tickets **por revisar** (los que la tablet no pudo confirmar), con la foto. **Está bien** los da por buenos; **Quitar puntos** (administradores) descuenta lo que dieron. Ahí también se ve el estado de los puntos de SoftRestaurant (esperando el cobro, acreditados, vencidos).
+
 ## Avisos de calificaciones bajas
 
 En **Mi cuenta** activa "Recibir un correo cuando llegue una calificación baja": 2 estrellas o menos, o recomendación de 6 o menos. El administrador también puede activarlo para cada usuario en **Usuarios**.

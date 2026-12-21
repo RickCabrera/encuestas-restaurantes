@@ -1,7 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { authenticateDevice } from "@/lib/device-auth";
 import { logoUrl } from "@/lib/ids";
 import { restaurantAllowed } from "@/lib/license-local";
+import { maybeResolvePosClaims } from "@/lib/loyalty-pos";
 import { getActiveRunnerSurvey } from "@/lib/queries/public";
 import { getRestaurant } from "@/lib/queries/restaurants";
 
@@ -17,6 +18,9 @@ export async function GET(req: Request) {
   const r = await getRestaurant(device.restaurantId);
   if (!r) return NextResponse.json({ error: "Restaurante no encontrado" }, { status: 404 });
   const survey = r.active ? await getActiveRunnerSurvey(r.id) : null;
+  // Modo SoftRestaurant: las tablets piden su configuración cada minuto; de paso se acreditan los
+  // puntos de las cuentas que ya se cobraron (en segundo plano, no retrasa la respuesta).
+  if (r.loyaltyEarnMode === "POS") after(() => maybeResolvePosClaims(r.id));
   return NextResponse.json(
     {
       device: { id: device.id, name: device.name },

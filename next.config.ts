@@ -7,7 +7,8 @@ const isLocal = process.env.APP_MODE === "local";
 const csp = [
   "default-src 'self'",
   // Next.js inyecta scripts inline para la hidratación.
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // 'wasm-unsafe-eval': el OCR del ticket en la tablet (tesseract.js) corre en WebAssembly.
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
@@ -26,8 +27,11 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
 ];
+
+// La cámara solo se permite en el modo tablet (foto del ticket en "puntos por consumo").
+const noCamera = { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" };
+const kioskCamera = { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=()" };
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -41,6 +45,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      { source: "/((?!kiosk).*)", headers: [noCamera] },
+      { source: "/kiosk", headers: [kioskCamera] },
       {
         source: "/sw.js",
         headers: [

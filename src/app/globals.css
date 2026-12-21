@@ -166,7 +166,11 @@
   *,
   *::before,
   *::after {
+    /* Sin iteration-count:1, una animación "infinite" de 0.01ms se repite miles de veces
+       por segundo y se ve como vibración (Windows con "efectos de animación" apagados). */
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
   }
 }
@@ -397,4 +401,21 @@ html:has(.kiosk-root) body {
 }
 html:has(.landing-root) {
   scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* Hero estático y en su "mejor cuadro" cuando el sistema pide menos movimiento. */
+  .sm-float,
+  .sm-float-slow,
+  .sm-pop,
+  .sm-star,
+  .sm-progress,
+  .sm-pulse {
+    animation: none !important;
+  }
+  .sm-star {
+    color: #e8a317;
+  }
+  .sm-progress {
+    width: 40%;
+  }
 }

@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import Link from "next/link";
 import { db } from "@/db";
 import { restaurants } from "@/db/schema";
@@ -7,7 +7,7 @@ import { requireAdmin } from "@/lib/auth";
 import { restaurantScope } from "@/lib/authz";
 import { EXPIRY_OPTIONS, getLoyaltySettings, listRewards, MAX_EARNS_PER_DAY, MAX_POINTS_PER_SURVEY } from "@/lib/loyalty";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
-import { AddReward, LoyaltyProgramForm, RewardRowActions, SurveyPointsForm } from "./config-forms";
+import { AddReward, LoyaltyProgramForm, PosConnectionForm, RewardRowActions, SurveyPointsForm } from "./config-forms";
 
 export const metadata = { title: "Premios y configuración de puntos" };
 
@@ -19,6 +19,13 @@ export default async function PointsConfigPage() {
       name: restaurants.name,
       loyaltyPoints: restaurants.loyaltyPoints,
       loyaltyEarnsPerDay: restaurants.loyaltyEarnsPerDay,
+      loyaltyEarnMode: restaurants.loyaltyEarnMode,
+      loyaltySpendPesos: restaurants.loyaltySpendPesos,
+      loyaltySpendPoints: restaurants.loyaltySpendPoints,
+      posConnected: sql<boolean>`${restaurants.posApiKey} is not null`,
+      posApiUrl: restaurants.posApiUrl,
+      posCheckedAt: restaurants.posCheckedAt,
+      posLastError: restaurants.posLastError,
       active: restaurants.active,
     })
     .from(restaurants)
@@ -62,15 +69,39 @@ export default async function PointsConfigPage() {
       </Section>
 
       <Section
-        title="Puntos por encuesta"
-        description={`Cuántos puntos gana el comensal al contestar en cada sucursal (máximo ${MAX_POINTS_PER_SURVEY.toLocaleString(
+        title="Cómo se ganan los puntos"
+        description={`Por sucursal: puntos fijos por encuesta (máximo ${MAX_POINTS_PER_SURVEY.toLocaleString(
           "es-MX",
-        )}). Con 0 la encuesta no pide el celular. En "Veces por día" eliges cuántas veces al día puede ganar puntos un mismo celular en esa sucursal (1 = una vez al día).`}
+        )}; con 0 la encuesta no pide el celular) o según lo que consumió el comensal. Por consumo, el mesero escribe el total en la tablet y toma foto del ticket (la tablet lo revisa sola), o el total sale de la cuenta de la mesa en SoftRestaurant. En "Veces por día" eliges cuántas veces al día puede ganar puntos un mismo celular en esa sucursal.`}
       >
         {branches.length === 0 ? (
           <EmptyState title="Aún no hay restaurantes" />
         ) : (
           <SurveyPointsForm branches={branches} max={MAX_POINTS_PER_SURVEY} maxPerDay={MAX_EARNS_PER_DAY} />
+        )}
+      </Section>
+
+      <Section
+        title="Conexión con SoftRestaurant"
+        description="Para dar puntos según la cuenta real de la mesa, sin depender del mesero. Usa la conexión de Yo Controlo de la sucursal: en Yo Controlo entra a la sucursal → Integraciones → Cuéntanos, genera la llave y pégala aquí."
+        className="mt-12"
+      >
+        {branches.length === 0 ? null : (
+          <div className="space-y-4">
+            {branches.map((b) => (
+              <PosConnectionForm
+                key={b.id}
+                branch={{
+                  id: b.id,
+                  name: b.name,
+                  connected: b.posConnected,
+                  url: b.posApiUrl,
+                  checkedAt: b.posCheckedAt ? b.posCheckedAt.toISOString() : null,
+                  lastError: b.posLastError,
+                }}
+              />
+            ))}
+          </div>
         )}
       </Section>
 

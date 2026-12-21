@@ -9,6 +9,7 @@ import {
   type RunnerRestaurant,
   type RunnerSurvey,
   type SubmitPayload,
+  surveyGivesPoints,
 } from "@/components/survey/types";
 
 const RESUBMIT_WINDOW_MS = 30 * 60 * 1000;
@@ -78,7 +79,10 @@ export function PublicSurvey({
     return { loyalty: result.loyalty ?? null };
   };
 
-  const withPoints = (survey.loyaltyPoints ?? 0) > 0;
+  // Por consumo desde SoftRestaurant: sin mesa en el enlace no hay cuenta que buscar.
+  const effective: RunnerSurvey =
+    survey.loyaltyMode === "POS" && !tableRef ? { ...survey, loyaltyMode: "FIXED", loyaltyPoints: 0 } : survey;
+  const withPoints = surveyGivesPoints(effective);
 
   const footer = (
     <footer className="px-5 pb-5 text-center text-[13px] text-ink-faint sm:px-8">
@@ -105,7 +109,7 @@ export function PublicSurvey({
   return (
     <div className="flex min-h-dvh flex-col">
       <SurveyRunner
-        survey={survey}
+        survey={effective}
         restaurant={restaurant}
         onSubmit={onSubmit}
         className="flex-1"

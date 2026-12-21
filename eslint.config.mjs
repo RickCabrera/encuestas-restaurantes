@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     ".next-e2e/**",
     ".scratch/**",
+    // OCR del ticket: se copia de node_modules al compilar (scripts/copy-ocr-assets.mjs).
+    "public/ocr/**",
     "drizzle/**",
     "playwright-report/**",
     "test-results/**",

@@ -154,6 +154,7 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
       restaurantId: restaurants.id,
       organizationId: restaurants.organizationId,
       points: restaurants.loyaltyPoints,
+      mode: restaurants.loyaltyEarnMode,
       earnsPerDay: restaurants.loyaltyEarnsPerDay,
       active: restaurants.active,
       programOn: organizations.loyaltyEnabled,
@@ -163,7 +164,9 @@ export async function requestEarnCode(input: { surveyId: string; phone: string; 
     .innerJoin(restaurants, eq(restaurants.id, surveys.restaurantId))
     .innerJoin(organizations, eq(organizations.id, restaurants.organizationId))
     .where(eq(surveys.id, input.surveyId));
-  if (!s || !s.active || s.points <= 0 || !s.programOn) return { status: "off" } as RequestCodeResult;
+  // Por consumo (mesero o SoftRestaurant) los puntos dependen del ticket: el programa está activo.
+  const givesPoints = s ? (s.mode === "FIXED" ? s.points > 0 : true) : false;
+  if (!s || !s.active || !givesPoints || !s.programOn) return { status: "off" } as RequestCodeResult;
 
   // Ya llegó al límite de hoy en esta sucursal: no se gasta un mensaje.
   const today = await earnsToday(db, s.restaurantId, phone, dayInTz(new Date()));

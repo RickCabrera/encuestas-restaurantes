@@ -2,7 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useActionState, useState, useTransition } from "react";
-import { saveLoyaltyProgramAction, saveRewardAction, saveSurveyPointsAction, setRewardActiveAction } from "@/app/actions/loyalty";
+import {
+  disconnectPosAction,
+  saveLoyaltyProgramAction,
+  savePosConnectionAction,
+  saveRewardAction,
+  saveSurveyPointsAction,
+  setRewardActiveAction,
+} from "@/app/actions/loyalty";
+import { EARN_MODE_LABEL, type EarnMode, pointsForSpend } from "@/lib/loyalty-rate";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Field, Notice } from "@/components/ui/primitives";
@@ -70,72 +78,231 @@ export function LoyaltyProgramForm({
   );
 }
 
-export function SurveyPointsForm({
-  branches,
-  max,
-  maxPerDay,
-}: {
-  branches: { id: string; name: string; loyaltyPoints: number; loyaltyEarnsPerDay: number; active: boolean }[];
-  max: number;
-  maxPerDay: number;
-}) {
+type BranchPoints = {
+  id: string;
+  name: string;
+  loyaltyPoints: number;
+  loyaltyEarnsPerDay: number;
+  loyaltyEarnMode: EarnMode;
+  loyaltySpendPesos: number;
+  loyaltySpendPoints: number;
+  posConnected: boolean;
+  active: boolean;
+};
+
+export function SurveyPointsForm({ branches, max, maxPerDay }: { branches: BranchPoints[]; max: number; maxPerDay: number }) {
   const [state, action] = useActionState(saveSurveyPointsAction, initialState);
   return (
     <form action={action} className="space-y-4">
       {state.error ? <Notice tone="red">{state.error}</Notice> : null}
       {state.ok ? <Notice tone="green">{state.message}</Notice> : null}
-      <div className="panel overflow-x-auto">
-        <table className="table table-cards">
-          <thead>
-            <tr>
-              <th>Sucursal</th>
-              <th className="w-48">Puntos por encuesta</th>
-              <th className="w-48">Veces por día</th>
-            </tr>
-          </thead>
-          <tbody>
-            {branches.map((b) => (
-              <tr key={b.id}>
-                <td>
-                  <label htmlFor={`points-${b.id}`} className="font-medium">
-                    {b.name}
-                  </label>
-                  {!b.active ? <span className="ml-2 text-[13px] text-ink-faint">(inactivo)</span> : null}
-                </td>
-                <td data-label="Puntos por encuesta">
-                  <input
-                    id={`points-${b.id}`}
-                    name={`points:${b.id}`}
-                    type="number"
-                    min={0}
-                    max={max}
-                    step={1}
-                    defaultValue={b.loyaltyPoints}
-                    className="input w-32 tabular-nums"
-                  />
-                </td>
-                <td data-label="Veces por día">
-                  <input
-                    id={`perday-${b.id}`}
-                    name={`perday:${b.id}`}
-                    type="number"
-                    min={1}
-                    max={maxPerDay}
-                    step={1}
-                    required
-                    defaultValue={b.loyaltyEarnsPerDay}
-                    aria-label={`Veces por día que un celular gana puntos en ${b.name}`}
-                    className="input w-32 tabular-nums"
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="space-y-3">
+        {branches.map((b) => (
+          <BranchPointsRow key={b.id} b={b} max={max} maxPerDay={maxPerDay} />
+        ))}
       </div>
       <div className="flex justify-end">
         <SubmitButton>Guardar puntos</SubmitButton>
       </div>
+    </form>
+  );
+}
+
+function BranchPointsRow({ b, max, maxPerDay }: { b: BranchPoints; max: number; maxPerDay: number }) {
+  const [mode, setMode] = useState<EarnMode>(b.loyaltyEarnMode);
+  const [pesos, setPesos] = useState(String(b.loyaltySpendPesos));
+  const [pts, setPts] = useState(String(b.loyaltySpendPoints));
+  const example = pointsForSpend(35_000, { pesos: Number(pesos) || 0, points: Number(pts) || 0 });
+  return (
+    <div className="panel space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-display text-lg font-semibold">
+          {b.name}
+          {!b.active ? <span className="ml-2 text-[13px] font-normal text-ink-faint">(inactivo)</span> : null}
+        </p>
+      </div>
+      <Field label="Cómo gana puntos el comensal" htmlFor={`mode-${b.id}`}>
+        <select
+          id={`mode-${b.id}`}
+          name={`mode:${b.id}`}
+          value={mode}
+          onChange={(e) => setMode(e.target.value as EarnMode)}
+          className="input w-full max-w-lg"
+        >
+          <option value="FIXED">{EARN_MODE_LABEL.FIXED}</option>
+          <option value="WAITER">{EARN_MODE_LABEL.WAITER}</option>
+          <option value="POS" disabled={!b.posConnected}>
+            {EARN_MODE_LABEL.POS}
+            {b.posConnected ? "" : " (conéctalo abajo)"}
+          </option>
+        </select>
+      </Field>
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-4">
+        {mode === "FIXED" ? (
+          <Field label="Puntos por encuesta" htmlFor={`points-${b.id}`}>
+            <input
+              id={`points-${b.id}`}
+              name={`points:${b.id}`}
+              type="number"
+              min={0}
+              max={max}
+              step={1}
+              defaultValue={b.loyaltyPoints}
+              className="input w-32 tabular-nums"
+            />
+          </Field>
+        ) : (
+          <>
+            <input type="hidden" name={`points:${b.id}`} value={b.loyaltyPoints} />
+            <div>
+              <p className="mb-1.5 text-[15px] font-medium text-ink">Puntos por consumo</p>
+              <div className="flex flex-wrap items-center gap-2 text-[15px]">
+                <span>Cada $</span>
+                <input
+                  aria-label={`Pesos de consumo en ${b.name}`}
+                  name={`ratePesos:${b.id}`}
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={pesos}
+                  onChange={(e) => setPesos(e.target.value)}
+                  className="input w-28 tabular-nums"
+                />
+                <span>=</span>
+                <input
+                  aria-label={`Puntos que dan en ${b.name}`}
+                  name={`ratePoints:${b.id}`}
+                  type="number"
+                  min={1}
+                  step={1}
+                  required
+                  value={pts}
+                  onChange={(e) => setPts(e.target.value)}
+                  className="input w-24 tabular-nums"
+                />
+                <span>puntos</span>
+              </div>
+              <p className="mt-1 text-[13px] text-ink-soft">
+                Ejemplo: un consumo de $350 da {example.toLocaleString("es-MX")} puntos.
+              </p>
+            </div>
+          </>
+        )}
+        {mode === "FIXED" ? (
+          <>
+            <input type="hidden" name={`ratePesos:${b.id}`} value={b.loyaltySpendPesos} />
+            <input type="hidden" name={`ratePoints:${b.id}`} value={b.loyaltySpendPoints} />
+          </>
+        ) : null}
+        <Field label="Veces por día" htmlFor={`perday-${b.id}`}>
+          <input
+            id={`perday-${b.id}`}
+            name={`perday:${b.id}`}
+            type="number"
+            min={1}
+            max={maxPerDay}
+            step={1}
+            required
+            defaultValue={b.loyaltyEarnsPerDay}
+            aria-label={`Veces por día que un celular gana puntos en ${b.name}`}
+            className="input w-28 tabular-nums"
+          />
+        </Field>
+      </div>
+      {mode === "WAITER" ? (
+        <p className="text-[14px] text-ink-soft">
+          En la tablet, antes de entregarla, el mesero escribe el total que pagó el comensal y toma foto del ticket. La tablet lee
+          el ticket y confirma que el monto coincide; los que no coinciden quedan en Puntos → Tickets por revisar. Desde el QR de
+          la mesa no se ganan puntos en este modo.
+        </p>
+      ) : mode === "POS" ? (
+        <p className="text-[14px] text-ink-soft">
+          El comensal deja su celular en la encuesta (tablet o QR de la mesa) y los puntos se suman cuando SoftRestaurant cobra la
+          cuenta de esa mesa. Si la cuenta se dividió o se pagó en partes, se reparte entre quienes dejaron su celular.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Conexión de una sucursal con Yo Controlo (para leer las cuentas de SoftRestaurant). */
+export function PosConnectionForm({
+  branch,
+}: {
+  branch: {
+    id: string;
+    name: string;
+    connected: boolean;
+    url: string | null;
+    checkedAt: string | null;
+    lastError: string | null;
+  };
+}) {
+  const router = useRouter();
+  const [state, action] = useActionState(async (prev: ActionState, fd: FormData) => {
+    const r = await savePosConnectionAction(branch.id, prev, fd);
+    if (r.ok) router.refresh();
+    return r;
+  }, initialState);
+  const [pending, start] = useTransition();
+  return (
+    <form action={action} className="panel space-y-3 p-4 sm:p-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-display text-lg font-semibold">{branch.name}</p>
+        {branch.connected ? (
+          branch.lastError ? (
+            <span className="text-[14px] text-chile">Conectada, con error: {branch.lastError}</span>
+          ) : (
+            <span className="text-[14px] text-basil">Conectada{branch.checkedAt ? " ✓" : ""}</span>
+          )
+        ) : (
+          <span className="text-[14px] text-ink-faint">Sin conectar</span>
+        )}
+      </div>
+      {state.error ? <Notice tone="red">{state.error}</Notice> : null}
+      {state.ok && state.message ? <Notice tone="green">{state.message}</Notice> : null}
+      <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+        <Field label="Dirección de Yo Controlo" htmlFor={`pos-url-${branch.id}`}>
+          <input
+            id={`pos-url-${branch.id}`}
+            name="url"
+            className="input"
+            placeholder="https://…/api"
+            defaultValue={branch.url ?? ""}
+            required
+          />
+        </Field>
+        <Field
+          label={branch.connected ? "Llave (deja vacío para no cambiarla)" : "Llave de Cuéntanos"}
+          htmlFor={`pos-key-${branch.id}`}
+        >
+          <input
+            id={`pos-key-${branch.id}`}
+            name="key"
+            className="input font-mono"
+            autoComplete="off"
+            placeholder={branch.connected ? "••••••••" : "ycq_…"}
+            required={!branch.connected}
+          />
+        </Field>
+        <SubmitButton pendingText="Probando…">{branch.connected ? "Guardar y probar" : "Conectar"}</SubmitButton>
+      </div>
+      {branch.connected ? (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              await disconnectPosAction(branch.id);
+              router.refresh();
+            })
+          }
+          className="text-[14px] text-ink-soft underline underline-offset-2"
+        >
+          Desconectar
+        </button>
+      ) : null}
     </form>
   );
 }

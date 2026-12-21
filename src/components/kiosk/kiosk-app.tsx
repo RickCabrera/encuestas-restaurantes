@@ -2,14 +2,27 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SurveyRunner } from "@/components/survey/survey-runner";
-import { loyaltyCodeApi, pointsNotice, readableOn, type RunnerSurvey, type SubmitPayload } from "@/components/survey/types";
+import {
+  loyaltyCodeApi,
+  pointsNotice,
+  programActive,
+  readableOn,
+  type RunnerSurvey,
+  type SubmitPayload,
+  surveyGivesPoints,
+} from "@/components/survey/types";
 import { Keypad } from "./keypad";
 import { KioskRedeem } from "./kiosk-redeem";
+import { warmUpOcr } from "./receipt-photo";
+import { type CapturedSpend, SpendCapture } from "./spend-capture";
 import { backgroundRefreshMs, isNightPause } from "./schedule";
 import { hashPin, type KioskConfig, kioskStore } from "./storage";
 
-// "table" es la pantalla de espera (la usa el mesero); "welcome" y "survey" son del comensal.
-type Phase = "boot" | "pair" | "table" | "welcome" | "survey";
+// "table" es la pantalla de espera (la usa el mesero); "spend" es la captura del consumo y la foto
+// del ticket (modo "confiar en el mesero"); "welcome" y "survey" son del comensal.
+type Phase = "boot" | "pair" | "table" | "spend" | "welcome" | "survey";
+/** Tiempo sin tocar nada en la captura del ticket antes de volver a la mesa (la cámara y el OCR tardan). */
+const SPEND_IDLE_MS = 3 * 60_000;
 
 const CONFIG_REFRESH_MS = 60_000;
 const FLUSH_INTERVAL_MS = 30_000;
@@ -35,6 +48,8 @@ export function KioskApp() {
   const [cycleSurvey, setCycleSurvey] = useState<RunnerSurvey | null>(null);
   // Mesa del comensal en turno; la escribe el mesero y se borra al volver a la pantalla de espera.
   const [table, setTable] = useState<string | null>(null);
+  /** Consumo y foto del ticket del comensal en turno (modo mesero). */
+  const [spend, setSpend] = useState<CapturedSpend | null>(null);
   const [waitKey, setWaitKey] = useState(0);
   const [runKey, setRunKey] = useState(0);
   const [pending, setPending] = useState(0);
@@ -216,6 +231,7 @@ export function KioskApp() {
     setPhase("table");
     setCycleSurvey(null);
     setTable(null);
+    setSpend(null);
     setRedeeming(false);
     // Monta de nuevo el teclado de la mesa: el campo siempre vuelve vacío.
     setWaitKey((k) => k + 1);
@@ -225,8 +241,15 @@ export function KioskApp() {
   const bumpIdle = useCallback(() => {
     if (!config) return;
     if (idleTimer.current) clearTimeout(idleTimer.current);
-    idleTimer.current = setTimeout(backToTable, config.restaurant.idleSeconds * 1000);
+    const ms = phaseRef.current === "spend" ? SPEND_IDLE_MS : config.restaurant.idleSeconds * 1000;
+    idleTimer.current = setTimeout(backToTable, ms);
   }, [config, backToTable]);
+
+  // Modo mesero: el OCR del ticket se prepara desde la pantalla de mesa (la primera vez descarga ~7 MB).
+  const waiterMode = config?.survey?.loyaltyMode === "WAITER";
+  useEffect(() => {
+    if (waiterMode) void warmUpOcr().catch(() => undefined);
+  }, [waiterMode]);
 
   const [starting, setStarting] = useState(false);
 
@@ -249,7 +272,23 @@ export function KioskApp() {
       return;
     }
     setTable(tableRef);
-    setCycleSurvey(current.survey);
+    setSpend(null);
+    if (current.survey.loyaltyMode === "WAITER") {
+      // Puntos por consumo: primero el mesero captura el ticket; sin eso la encuesta no pide celular.
+      setCycleSurvey({ ...current.survey, loyaltyPoints: 0 });
+      phaseRef.current = "spend";
+      setPhase("spend");
+    } else {
+      setCycleSurvey(current.survey);
+      setPhase("welcome");
+    }
+    bumpIdle();
+  };
+
+  const finishSpend = (s: CapturedSpend | null) => {
+    setSpend(s);
+    setCycleSurvey((cur) => (cur ? { ...cur, loyaltyPoints: s?.points ?? 0 } : cur));
+    phaseRef.current = "welcome";
     setPhase("welcome");
     bumpIdle();
   };
@@ -265,12 +304,26 @@ export function KioskApp() {
     async (payload: SubmitPayload) => {
       // Siempre se guarda primero en la tablet: el comensal nunca ve un error por falta de internet.
       const queue = kioskStore.getQueue();
-      queue.push({ payload: table ? { ...payload, tableRef: table } : payload, enqueuedAt: Date.now(), attempts: 0 });
+      const full: SubmitPayload = {
+        ...payload,
+        ...(table ? { tableRef: table } : {}),
+        ...(spend
+          ? {
+              spend: {
+                amountCents: spend.amountCents,
+                photo: spend.photo,
+                capturedAt: spend.capturedAt,
+                ocr: spend.ocr,
+              },
+            }
+          : {}),
+      };
+      queue.push({ payload: full, enqueuedAt: Date.now(), attempts: 0 });
       kioskStore.setQueue(queue);
       setPending(queue.length);
       void flushQueue();
     },
-    [flushQueue, table],
+    [flushQueue, table, spend],
   );
 
   const onDone = useCallback(() => {
@@ -369,7 +422,7 @@ export function KioskApp() {
             onSubmit={onSubmit}
             onDone={onDone}
             onActivity={bumpIdle}
-            loyaltyCode={(cycleSurvey.loyaltyPoints ?? 0) > 0 ? loyaltyCodeApi(cycleSurvey.id, kioskStore.getToken()) : undefined}
+            loyaltyCode={surveyGivesPoints(cycleSurvey) ? loyaltyCodeApi(cycleSurvey.id, kioskStore.getToken()) : undefined}
             className="min-h-full"
             doneNote={
               <button
@@ -382,6 +435,14 @@ export function KioskApp() {
             }
           />
         </div>
+      ) : phase === "spend" && cycleSurvey ? (
+        <SpendCapture
+          table={table}
+          rate={cycleSurvey.loyaltySpend ?? { pesos: 100, points: 10 }}
+          onActivity={bumpIdle}
+          onDone={(s) => finishSpend(s)}
+          onSkip={() => finishSpend(null)}
+        />
       ) : phase === "welcome" && cycleSurvey && brand ? (
         <AttractScreen
           config={config ? { ...config, survey: cycleSurvey } : null}
@@ -404,7 +465,7 @@ export function KioskApp() {
           paused={menu !== "closed"}
           onActivity={bumpIdle}
           onStart={(t) => void startCycle(t)}
-          onRedeem={(config.survey.loyaltyPoints ?? 0) > 0 ? () => setRedeeming(true) : undefined}
+          onRedeem={programActive(config.survey) ? () => setRedeeming(true) : undefined}
         />
       ) : (
         // Sin encuesta que mostrar (sin conexión, en pausa o sin publicar): solo el aviso.
@@ -508,7 +569,7 @@ function AttractScreen({
           >
             Toca para comenzar
           </span>
-          {(config?.survey?.loyaltyPoints ?? 0) > 0 ? (
+          {surveyGivesPoints(config?.survey) ? (
             <p className="max-w-2xl text-[14px] leading-snug opacity-75">{pointsNotice(config?.survey?.loyaltyExpiryMonths)}</p>
           ) : null}
         </div>

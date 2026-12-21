@@ -1,5 +1,6 @@
 package mx.sitirt.encuestas.tablet
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.ActivityManager
@@ -9,6 +10,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.net.ConnectivityManager
@@ -32,6 +34,8 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -103,6 +107,13 @@ class MainActivity : Activity() {
     private var updating = false
     // Versión nueva encontrada (se muestra en el menú).
     private var availableUpdate: AppUpdater.Info? = null
+
+    // ── Cámara para la foto del ticket (puntos por consumo, modo mesero) ──
+    // La página usa la cámara dentro del WebView (getUserMedia): así no se abre otra app, que el
+    // bloqueo de pantalla no permitiría. Esto es el permiso de Android que pide la página.
+    private var pendingCameraRequest: PermissionRequest? = null
+    // Respaldo: el selector de archivos del sistema (cuando la página no puede usar la cámara).
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -213,7 +224,32 @@ class MainActivity : Activity() {
         }
         web.overScrollMode = View.OVER_SCROLL_NEVER
         // Sin un WebChromeClient el confirm() de "Desvincular esta tablet" no se muestra.
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                handler.post { handleWebPermission(request) }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (pendingCameraRequest == request) pendingCameraRequest = null
+            }
+
+            override fun onShowFileChooser(
+                view: WebView,
+                callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams,
+            ): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = callback
+                return try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(params.createIntent(), REQUEST_FILE)
+                    true
+                } catch (_: Exception) {
+                    fileCallback = null
+                    false
+                }
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 !isServerUrl(request.url)
@@ -245,6 +281,63 @@ class MainActivity : Activity() {
                 return true
             }
         }
+    }
+
+    /** Solo la página del servidor puede usar la cámara; micrófono y lo demás, nunca. */
+    private fun handleWebPermission(request: PermissionRequest) {
+        val wantsCamera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+        if (!wantsCamera || !isServerUrl(request.origin)) {
+            request.deny()
+            return
+        }
+        val camera = arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED || grantCameraAsOwner()) {
+            request.grant(camera)
+            return
+        }
+        pendingCameraRequest?.deny()
+        pendingCameraRequest = request
+        requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+    }
+
+    /** Con "device owner" (bloqueo total) la app se da el permiso de cámara sola, sin preguntar. */
+    private fun grantCameraAsOwner(): Boolean {
+        if (!isDeviceOwner()) return false
+        return try {
+            val dpm = getSystemService(DevicePolicyManager::class.java)
+            dpm.setPermissionGrantState(
+                ComponentName(this, AdminReceiver::class.java),
+                packageName,
+                Manifest.permission.CAMERA,
+                DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+            )
+            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_CAMERA) return
+        val request = pendingCameraRequest ?: return
+        pendingCameraRequest = null
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
+        } else {
+            request.deny()
+        }
+    }
+
+    @Deprecated("Activity sin androidx: el selector de archivos responde por aquí.")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQUEST_FILE) {
+            fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            fileCallback = null
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun isServerUrl(url: Uri): Boolean {
@@ -911,6 +1004,8 @@ class MainActivity : Activity() {
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private companion object {
+        const val REQUEST_CAMERA = 41
+        const val REQUEST_FILE = 42
         const val RETRY_MS = 10_000L
         const val DIALOG_TIMEOUT_MS = 60_000L
         // El panel pide un PIN de 4 a 6 dígitos.

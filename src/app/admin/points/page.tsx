@@ -1,4 +1,5 @@
-import { and, gt, inArray } from "drizzle-orm";
+import { and, gt, inArray, ne, or } from "drizzle-orm";
+import { after } from "next/server";
 import Link from "next/link";
 import { db } from "@/db";
 import { restaurants } from "@/db/schema";
@@ -12,6 +13,9 @@ import { formatPhone, normalizePhone } from "@/lib/phone";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
 import { listAccessibleRestaurants } from "@/lib/queries/restaurants";
 import type { LoyaltyKind } from "@/db/schema";
+import { maybeResolvePosClaims } from "@/lib/loyalty-pos";
+import { formatPesos } from "@/lib/loyalty-rate";
+import { countReceiptsToReview } from "@/lib/loyalty-tickets";
 import { AdjustForm, RedeemForm } from "./points-forms";
 
 export const metadata = { title: "Puntos" };
@@ -57,9 +61,17 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
     user.restaurantIds.length === 0
       ? []
       : await db
-          .select({ id: restaurants.id })
+          .select({ id: restaurants.id, mode: restaurants.loyaltyEarnMode })
           .from(restaurants)
-          .where(and(inArray(restaurants.id, user.restaurantIds), gt(restaurants.loyaltyPoints, 0)));
+          .where(
+            and(
+              inArray(restaurants.id, user.restaurantIds),
+              or(gt(restaurants.loyaltyPoints, 0), ne(restaurants.loyaltyEarnMode, "FIXED")),
+            ),
+          );
+  // Sucursales con SoftRestaurant: de paso, acreditar las cuentas que ya se cobraron.
+  for (const r of enabled) if (r.mode === "POS") after(() => maybeResolvePosClaims(r.id));
+  const toReview = await countReceiptsToReview(user);
 
   const tel = sp.tel?.trim();
   const phone = tel ? normalizePhone(tel) : null;
@@ -69,11 +81,16 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
       title="Puntos"
       description="Los comensales ganan puntos al contestar la encuesta dejando su celular, y los canjean por premios en cualquier sucursal de la cadena."
       actions={
-        isAdmin ? (
-          <ButtonLink href="/admin/points/config" variant="secondary">
-            Premios y configuración
+        <>
+          <ButtonLink href="/admin/points/tickets" variant="secondary">
+            Tickets{toReview > 0 ? ` · ${toReview.toLocaleString("es-MX")} por revisar` : ""}
           </ButtonLink>
-        ) : null
+          {isAdmin ? (
+            <ButtonLink href="/admin/points/config" variant="secondary">
+              Premios y configuración
+            </ButtonLink>
+          ) : null}
+        </>
       }
     />
   );
@@ -208,7 +225,13 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
                           <Badge tone={KIND[h.kind].tone}>{KIND[h.kind].label}</Badge>
                         </td>
                         <td data-label="Detalle">
-                          {h.kind === "EARN" ? "Contestó la encuesta" : h.kind === "REDEEM" ? h.rewardName : h.note}
+                          {h.kind === "EARN"
+                            ? h.spendCents
+                              ? `Encuesta · consumo ${formatPesos(h.spendCents)}`
+                              : "Contestó la encuesta"
+                            : h.kind === "REDEEM"
+                              ? h.rewardName
+                              : h.note}
                           {h.createdByName ? <span className="text-ink-faint"> · {h.createdByName}</span> : null}
                         </td>
                         <td data-label="Sucursal">{h.restaurantName}</td>

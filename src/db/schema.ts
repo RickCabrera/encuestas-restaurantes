@@ -50,6 +50,12 @@ export const paymentMethod = pgEnum("payment_method", ["TRANSFER", "CASH", "CARD
 export const loyaltyKind = pgEnum("loyalty_kind", ["EARN", "REDEEM", "ADJUST"]);
 /** Para qué se pidió un código de WhatsApp: ganar puntos (encuesta) o canjear un premio (panel). */
 export const loyaltyOtpPurpose = pgEnum("loyalty_otp_purpose", ["EARN", "REDEEM"]);
+/**
+ * Cómo gana puntos el comensal en una sucursal. FIXED: puntos fijos por encuesta. WAITER: según su
+ * consumo, que el mesero captura en la tablet con la foto del ticket. POS: según su consumo en la
+ * cuenta de la mesa en SoftRestaurant (vía Yo Controlo).
+ */
+export const loyaltyEarnMode = pgEnum("loyalty_earn_mode", ["FIXED", "WAITER", "POS"]);
 /** Estado de una solicitud de demo que llegó desde la landing. */
 export const demoRequestStatus = pgEnum("demo_request_status", ["NEW", "CONTACTED", "CONVERTED", "DISCARDED"]);
 
@@ -145,13 +151,27 @@ export const restaurants = pgTable(
     loyaltyPoints: integer("loyalty_points").notNull().default(0),
     /** Cuántas veces al día puede ganar puntos un mismo celular en esta sucursal (lo elige el administrador). */
     loyaltyEarnsPerDay: integer("loyalty_earns_per_day").notNull().default(1),
+    /** Cómo se ganan los puntos en esta sucursal (fijos o por consumo). */
+    loyaltyEarnMode: loyaltyEarnMode("loyalty_earn_mode").notNull().default("FIXED"),
+    /** Por consumo: cada `loyaltySpendPesos` pesos dan `loyaltySpendPoints` puntos (p. ej. 100 → 10). */
+    loyaltySpendPesos: integer("loyalty_spend_pesos").notNull().default(100),
+    loyaltySpendPoints: integer("loyalty_spend_points").notNull().default(10),
+    /** Modo POS: API de Yo Controlo y llave de solo lectura de la sucursal. */
+    posApiUrl: text("pos_api_url"),
+    posApiKey: text("pos_api_key"),
+    /** Última vez que se consultó Yo Controlo y el error, si lo hubo (para mostrarlo en el panel). */
+    posCheckedAt: timestamp("pos_checked_at", { withTimezone: true }),
+    posLastError: text("pos_last_error"),
     ...timestamps,
     /** Lo mantiene un trigger; la sincronización PC ↔ nube lo usa para saber qué cambió. */
     syncUpdatedAt: timestamp("sync_updated_at", { withTimezone: true }).notNull().defaultNow(),
     /** Orden de cambios de ESTA base (lo pone el trigger); la sincronización pide "lo que cambió después de N". */
     syncSeq: bigint("sync_seq", { mode: "number" }).notNull().default(0),
   },
-  (t) => [index("restaurants_organization_idx").on(t.organizationId)],
+  (t) => [
+    index("restaurants_organization_idx").on(t.organizationId),
+    check("restaurants_spend_rate_positive", sql`${t.loyaltySpendPesos} > 0 and ${t.loyaltySpendPoints} > 0`),
+  ],
 );
 
 export const userRestaurants = pgTable(
@@ -357,6 +377,8 @@ export const loyaltyTransactions = pgTable(
     note: text("note"),
     createdById: uuid("created_by_id").references(() => users.id, { onDelete: "set null" }),
     createdByName: text("created_by_name"),
+    /** Solo EARN por consumo: el consumo (centavos) que dio los puntos. */
+    spendCents: integer("spend_cents"),
     ...timestamps,
     /** Lo mantiene un trigger; la sincronización PC ↔ nube lo usa para saber qué cambió. */
     syncUpdatedAt: timestamp("sync_updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -376,6 +398,95 @@ export const loyaltyTransactions = pgTable(
       sql`(${t.kind} = 'EARN' and ${t.points} > 0 and ${t.earnDay} is not null) or (${t.kind} = 'REDEEM' and ${t.points} < 0) or (${t.kind} = 'ADJUST' and ${t.points} <> 0)`,
     ),
     check("loyalty_tx_phone_format", sql`${t.phone} ~ '^[0-9]{10}$'`),
+  ],
+);
+
+/**
+ * Comprobante del consumo de una encuesta que ganó (o pidió) puntos por consumo: el ticket que
+ * fotografió el mesero (WAITER) o la cuenta de SoftRestaurant (POS). Solo vive en esta base.
+ */
+export const loyaltyReceipts = pgTable(
+  "loyalty_receipts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    responseId: uuid("response_id")
+      .unique()
+      .references(() => responses.id, { onDelete: "set null" }),
+    deviceId: uuid("device_id").references(() => devices.id, { onDelete: "set null" }),
+    source: text("source").$type<"WAITER" | "POS">().notNull(),
+    tableRef: text("table_ref"),
+    amountCents: integer("amount_cents").notNull(),
+    /** Puntos que dio (0 si no dejó celular o ya había llegado al límite del día). */
+    points: integer("points").notNull().default(0),
+    photoData: bytea("photo_data"),
+    photoMime: text("photo_mime"),
+    /** Cuándo tomó la foto el mesero (reloj de la tablet). */
+    capturedAt: timestamp("captured_at", { withTimezone: true }),
+    /**
+     * Revisión automática del ticket en la tablet: MATCH (el monto aparece en la foto), MISMATCH (se
+     * leyeron montos pero no ese), UNREADABLE (no se leyó ningún monto), SKIPPED (la tablet no pudo correr el OCR).
+     */
+    ocrStatus: text("ocr_status").$type<"MATCH" | "MISMATCH" | "UNREADABLE" | "SKIPPED">(),
+    /** El total que leyó el OCR en el ticket (centavos). */
+    ocrTotalCents: integer("ocr_total_cents"),
+    ocrAmounts: jsonb("ocr_amounts").$type<number[]>(),
+    /** Un encargado lo revisó a mano (los que el OCR no confirmó). */
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedByName: text("reviewed_by_name"),
+    /** POS: folio(s) de la cuenta en SoftRestaurant. */
+    posRef: text("pos_ref"),
+    posDetail: jsonb("pos_detail").$type<Record<string, unknown>>(),
+    ...timestamps,
+  },
+  (t) => [
+    index("loyalty_receipts_restaurant_idx").on(t.restaurantId, t.createdAt),
+    index("loyalty_receipts_to_review_idx")
+      .on(t.restaurantId, t.createdAt)
+      .where(sql`${t.ocrStatus} <> 'MATCH' and ${t.reviewedAt} is null`),
+  ],
+);
+
+export type PosClaimStatus = "PENDING" | "AWARDED" | "NO_MATCH" | "LIMIT" | "EXPIRED";
+
+/**
+ * Modo POS: el comensal dejó su celular en la encuesta, pero la cuenta de su mesa puede no estar
+ * cobrada todavía. Queda pendiente y se acredita cuando SoftRestaurant cierra la cuenta.
+ */
+export const loyaltyPosClaims = pgTable(
+  "loyalty_pos_claims",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    restaurantId: uuid("restaurant_id")
+      .notNull()
+      .references(() => restaurants.id, { onDelete: "cascade" }),
+    responseId: uuid("response_id")
+      .notNull()
+      .unique()
+      .references(() => responses.id, { onDelete: "cascade" }),
+    phone: text("phone").notNull(),
+    tableRef: text("table_ref").notNull(),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull(),
+    status: text("status").$type<PosClaimStatus>().notNull().default("PENDING"),
+    attempts: integer("attempts").notNull().default(0),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Folios de la cuenta (o cuentas divididas) de la mesa que le dio los puntos. */
+    groupRef: text("group_ref"),
+    amountCents: integer("amount_cents"),
+    points: integer("points"),
+    detail: text("detail"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("loyalty_pos_claims_pending_idx")
+      .on(t.restaurantId, t.nextCheckAt)
+      .where(sql`${t.status} = 'PENDING'`),
+    uniqueIndex("loyalty_pos_claims_group_phone")
+      .on(t.restaurantId, t.groupRef, t.phone)
+      .where(sql`${t.status} = 'AWARDED'`),
   ],
 );
 
@@ -723,6 +834,8 @@ export type LoyaltyReward = typeof loyaltyRewards.$inferSelect;
 export type LoyaltyTransaction = typeof loyaltyTransactions.$inferSelect;
 export type LoyaltyKind = (typeof loyaltyKind.enumValues)[number];
 export type LoyaltyOtp = typeof loyaltyOtps.$inferSelect;
+export type LoyaltyEarnMode = (typeof loyaltyEarnMode.enumValues)[number];
+export type LoyaltyReceipt = typeof loyaltyReceipts.$inferSelect;
 export type DemoRequest = typeof demoRequests.$inferSelect;
 export type Installation = typeof installations.$inferSelect;
 export type OrgLicense = typeof orgLicenses.$inferSelect;

@@ -105,7 +105,9 @@ export type EarnResult =
   | { status: "already_today"; balance: number }
   | { status: "invalid_phone" }
   /** Se pidió verificación por WhatsApp y no llegó un código verificado: la encuesta se guarda sin puntos. */
-  | { status: "unverified" };
+  | { status: "unverified" }
+  /** Modo POS: se acredita cuando SoftRestaurant cobre la cuenta de la mesa. */
+  | { status: "pending" };
 
 /**
  * Cuántas veces al día ya ganó este celular en esta sucursal, y el siguiente lugar libre.
@@ -144,6 +146,8 @@ export async function earnForResponse(
     points: number;
     earnsPerDay: number;
     at: Date;
+    /** Por consumo: lo que consumió (centavos), para el historial. */
+    spendCents?: number | null;
   },
 ): Promise<EarnResult> {
   const phone = normalizePhone(p.phone);
@@ -165,6 +169,7 @@ export async function earnForResponse(
             earnDay: day,
             earnSlot: today.nextSlot,
             responseId: p.responseId,
+            spendCents: p.spendCents ?? null,
             createdAt: p.at,
           })
           .onConflictDoNothing()
@@ -341,6 +346,7 @@ export async function getMember(user: SessionUser, rawPhone: string) {
       points: loyaltyTransactions.points,
       rewardName: loyaltyTransactions.rewardName,
       note: loyaltyTransactions.note,
+      spendCents: loyaltyTransactions.spendCents,
       createdByName: loyaltyTransactions.createdByName,
       createdAt: loyaltyTransactions.createdAt,
       restaurantName: restaurants.name,

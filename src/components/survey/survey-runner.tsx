@@ -3,6 +3,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { rateLabel } from "@/lib/loyalty-rate";
 import { maskPhone, normalizePhone } from "@/lib/phone";
 import { QuestionInput } from "./question-input";
 import {
@@ -95,7 +96,9 @@ export function SurveyRunner({
   const [resendIn, setResendIn] = useState(0);
   const points = survey.loyaltyPoints ?? 0;
   const earnsPerDay = survey.loyaltyEarnsPerDay ?? 1;
-  const askPhone = points > 0;
+  const posMode = survey.loyaltyMode === "POS";
+  const spendRate = survey.loyaltySpend;
+  const askPhone = points > 0 || posMode;
   const startedAt = useRef<string>(new Date().toISOString());
   const responseId = useRef<string>(uuid());
   const honeypot = useRef<HTMLInputElement>(null);
@@ -471,10 +474,15 @@ export function SurveyRunner({
                 tabIndex={-1}
                 className="font-display text-[clamp(28px,4.4cqi,48px)] font-semibold leading-[1.1] outline-none"
               >
-                ¿Quieres ganar {points.toLocaleString("es-MX")} {points === 1 ? "punto" : "puntos"}?
+                {posMode
+                  ? "¿Quieres ganar puntos por tu consumo?"
+                  : `¿Quieres ganar ${points.toLocaleString("es-MX")} ${points === 1 ? "punto" : "puntos"}?`}
               </h2>
               <p className="mx-auto mt-4 max-w-md text-lg text-ink-soft">
                 Escribe tu celular para acumular puntos en {restaurant.name} y canjearlos por premios.
+                {posMode && spendRate ? (
+                  <span className="mt-2 block">{rateLabel(spendRate)}. Se suman cuando se cobre la cuenta de tu mesa.</span>
+                ) : null}
               </p>
             </div>
             <div className="w-full max-w-sm">
@@ -738,7 +746,7 @@ export function SurveyRunner({
             {/gracias/i.test(survey.closingText) ? null : (
               <p className="mt-4 text-lg text-ink-soft">Gracias por tomarte el tiempo.</p>
             )}
-            {sentPhone ? <LoyaltyNote outcome={outcome} phone={sentPhone} points={points} /> : null}
+            {sentPhone ? <LoyaltyNote outcome={outcome} phone={sentPhone} points={points} pos={posMode} /> : null}
             {doneNote ? <div className="mt-6 text-sm text-ink-faint">{doneNote}</div> : null}
           </div>
         ) : null}
@@ -832,7 +840,17 @@ export function SurveyRunner({
   );
 }
 
-function LoyaltyNote({ outcome, phone, points }: { outcome: LoyaltyOutcome | null; phone: string; points: number }) {
+function LoyaltyNote({
+  outcome,
+  phone,
+  points,
+  pos,
+}: {
+  outcome: LoyaltyOutcome | null;
+  phone: string;
+  points: number;
+  pos?: boolean;
+}) {
   const n = (v: number) => v.toLocaleString("es-MX");
   const box = "mx-auto mt-6 max-w-md rounded-2xl border border-line bg-surface px-5 py-4 text-lg";
   if (outcome?.status === "earned") {
@@ -860,6 +878,15 @@ function LoyaltyNote({ outcome, phone, points }: { outcome: LoyaltyOutcome | nul
     return (
       <div className={box}>
         <p className="text-ink-soft">No pudimos confirmar tu celular, así que esta vez no se sumaron puntos.</p>
+      </div>
+    );
+  }
+  if (outcome?.status === "pending" || (pos && !outcome)) {
+    return (
+      <div className={box}>
+        <p className="text-ink-soft">
+          Tus puntos se suman al celular {maskPhone(phone)} en cuanto se cobre la cuenta de tu mesa, según lo que consumiste.
+        </p>
       </div>
     );
   }

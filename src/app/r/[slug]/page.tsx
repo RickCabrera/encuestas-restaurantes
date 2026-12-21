@@ -47,7 +47,7 @@ export default async function PublicSurveyPage({ params, searchParams }: Props) 
       />
     );
   }
-  const survey = await getActiveRunnerSurvey(restaurant.id);
+  const survey = await getActiveRunnerSurvey(restaurant.id, "QR");
   if (!survey) {
     return (
       <Unavailable

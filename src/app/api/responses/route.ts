@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { authenticateDevice } from "@/lib/device-auth";
 import { surveyAllowed } from "@/lib/license-local";
 import { logger } from "@/lib/logger";
+import { maybeResolvePosClaims } from "@/lib/loyalty-pos";
 import { pruneRateLimits, rateLimit } from "@/lib/rate-limit";
 import { ipFromRequest } from "@/lib/request";
 import { SubmitError, submitResponse, submitSchema } from "@/lib/submit-response";
@@ -48,6 +49,10 @@ export async function POST(req: Request) {
     }
 
     if (result.alert) after(result.alert);
+    if ("loyalty" in result && result.loyalty?.status === "pending" && result.restaurantId) {
+      const rid = result.restaurantId;
+      after(() => maybeResolvePosClaims(rid));
+    }
     if (Math.random() < 0.01) after(pruneRateLimits);
     const loyalty = "loyalty" in result ? result.loyalty : null;
     return NextResponse.json({ ok: true, duplicate: result.duplicate, ...(loyalty ? { loyalty } : {}) });

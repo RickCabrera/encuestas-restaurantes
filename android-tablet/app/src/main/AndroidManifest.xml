@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Para actualizarse sola (AppUpdater). Con "device owner" no hace falta confirmar nada. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Foto del ticket en "puntos por consumo" (la toma la página, dentro de la app). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- usesCleartextTraffic: el servidor puede estar en la red local por http. -->
     <application

@@ -3,7 +3,7 @@
  * - Recursos estáticos de Next (/_next/static), fuentes e íconos: caché primero.
  * - /api/*: nunca se cachea (la cola offline vive en localStorage).
  */
-const CACHE = "kiosk-v1";
+const CACHE = "kiosk-v2";
 const SHELL = ["/kiosk", "/manifest.webmanifest", "/icons/192", "/icons/512"];
 
 self.addEventListener("install", (event) => {
@@ -47,6 +47,8 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
+    // OCR del ticket (modo mesero): ~7 MB que no cambian; así también funciona sin internet.
+    url.pathname.startsWith("/ocr/") ||
     url.pathname.startsWith("/api/logo/") ||
     /\.(woff2?|png|jpg|svg|webp)$/.test(url.pathname)
   ) {

@@ -17,6 +17,14 @@ export type RunnerSurvey = {
   loyaltyEarnsPerDay?: number;
   /** Meses que duran los puntos (0 = no vencen). */
   loyaltyExpiryMonths?: number;
+  /**
+   * Cómo se ganan los puntos. FIXED (o ausente): `loyaltyPoints` fijos. WAITER: el mesero captura el
+   * consumo en la tablet y la tablet pone aquí los puntos de ese comensal. POS: según la cuenta de la
+   * mesa en SoftRestaurant (se acreditan al cobrarse).
+   */
+  loyaltyMode?: "FIXED" | "WAITER" | "POS";
+  /** Por consumo: cada `pesos` pesos dan `points` puntos. */
+  loyaltySpend?: { pesos: number; points: number };
 };
 
 export type RunnerRestaurant = {
@@ -38,6 +46,13 @@ export type SubmitPayload = {
   phone?: string | null;
   /** Código de WhatsApp ya verificado (cuando el servidor pide verificación). */
   loyaltyOtpId?: string | null;
+  /** Modo WAITER: consumo y foto del ticket que capturó el mesero. */
+  spend?: {
+    amountCents: number;
+    photo: string;
+    capturedAt?: string | null;
+    ocr?: { status: "MATCH" | "MISMATCH" | "UNREADABLE" | "SKIPPED"; amounts?: number[]; totalGuess?: number | null } | null;
+  } | null;
   website?: string; // honeypot
 };
 
@@ -46,7 +61,8 @@ export type LoyaltyOutcome =
   | { status: "earned"; points: number; balance: number }
   | { status: "already_today"; balance: number }
   | { status: "invalid_phone" }
-  | { status: "unverified" };
+  | { status: "unverified" }
+  | { status: "pending" };
 
 /** Respuesta al pedir el código de WhatsApp para ganar puntos. */
 export type CodeRequestOutcome =
@@ -159,4 +175,17 @@ export function pointsNotice(expiryMonths?: number) {
   const m = expiryMonths ?? 3;
   const vence = m > 0 ? ` Los puntos vencen a ${m === 1 ? "1 mes" : `los ${m} meses`} de ganarse.` : "";
   return `El programa de puntos está sujeto a cambios sin previo aviso.${vence} Aviso de privacidad: cuentanos.com.mx/privacidad`;
+}
+
+/** ¿La encuesta pide el celular para puntos? */
+export function surveyGivesPoints(s: RunnerSurvey | null | undefined) {
+  if (!s) return false;
+  if (s.loyaltyMode === "POS") return true;
+  return (s.loyaltyPoints ?? 0) > 0;
+}
+
+/** ¿El programa de puntos está activo en esta sucursal (para mostrar "Canjear puntos")? */
+export function programActive(s: RunnerSurvey | null | undefined) {
+  if (!s) return false;
+  return (s.loyaltyMode ?? "FIXED") !== "FIXED" || (s.loyaltyPoints ?? 0) > 0;
 }

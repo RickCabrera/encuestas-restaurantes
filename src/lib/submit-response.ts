@@ -2,11 +2,13 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { answers, responses, surveys, userRestaurants, users } from "@/db/schema";
+import { answers, loyaltyPosClaims, loyaltyReceipts, responses, surveys, userRestaurants, users } from "@/db/schema";
 import { formatDateTime } from "./dates";
 import { escapeHtml, sendEmail } from "./email";
 import { logger } from "./logger";
 import { earnForResponse, type EarnResult } from "./loyalty";
+import { MAX_SPEND_CENTS, pointsForSpend } from "./loyalty-rate";
+import { decodeReceiptPhoto, MAX_RECEIPT_DATA_URL } from "./loyalty-receipts";
 import { consumeEarnCode } from "./loyalty-otp";
 import { normalizePhone } from "./phone";
 import { loyaltyVerificationEnabled } from "./whatsapp";
@@ -23,6 +25,27 @@ export const submitSchema = z.object({
   phone: z.string().trim().max(20).optional().nullable(),
   /** Código de WhatsApp ya verificado (cuando la verificación está activa). */
   loyaltyOtpId: z.uuid().optional().nullable(),
+  /**
+   * Puntos por consumo capturados por el mesero (modo WAITER, solo tablet): lo que consumió el
+   * comensal y la foto del ticket. El servidor calcula los puntos; lo que diga la tablet no cuenta.
+   */
+  spend: z
+    .object({
+      amountCents: z.number().int().positive().max(MAX_SPEND_CENTS),
+      photo: z.string().max(MAX_RECEIPT_DATA_URL),
+      capturedAt: z.iso.datetime().optional().nullable(),
+      /** Lo que leyó el OCR de la tablet en la foto (ver src/lib/receipt-ocr.ts). */
+      ocr: z
+        .object({
+          status: z.enum(["MATCH", "MISMATCH", "UNREADABLE", "SKIPPED"]),
+          amounts: z.array(z.number().int().nonnegative()).max(20).optional(),
+          totalGuess: z.number().int().nonnegative().nullable().optional(),
+        })
+        .optional()
+        .nullable(),
+    })
+    .optional()
+    .nullable(),
   website: z.string().optional(), // honeypot
 });
 
@@ -59,7 +82,17 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
     with: {
       questions: true,
       restaurant: {
-        columns: { id: true, name: true, active: true, organizationId: true, loyaltyPoints: true, loyaltyEarnsPerDay: true },
+        columns: {
+          id: true,
+          name: true,
+          active: true,
+          organizationId: true,
+          loyaltyPoints: true,
+          loyaltyEarnsPerDay: true,
+          loyaltyEarnMode: true,
+          loyaltySpendPesos: true,
+          loyaltySpendPoints: true,
+        },
         with: { organization: { columns: { active: true, loyaltyEnabled: true } } },
       },
     },
@@ -111,8 +144,36 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
     : null;
   const lowScore = isLowScore(rules, normalized);
 
-  // Programa de puntos apagado en la cadena: la encuesta se guarda sin puntos.
-  const wantsPoints = !!input.phone && survey.restaurant.loyaltyPoints > 0 && survey.restaurant.organization.loyaltyEnabled;
+  const r = survey.restaurant;
+  const programOn = r.organization.loyaltyEnabled;
+  const mode = r.loyaltyEarnMode;
+  const tableRef = input.tableRef?.trim() || null;
+
+  // Por consumo capturado por el mesero (solo desde una tablet, nunca desde el QR del comensal).
+  let receipt: {
+    amountCents: number;
+    photo: { data: Buffer; mime: string };
+    capturedAt: Date | null;
+    points: number;
+    ocr: NonNullable<NonNullable<SubmitInput["spend"]>["ocr"]> | null;
+  } | null = null;
+  if (mode === "WAITER" && ctx.channel === "KIOSK" && input.spend) {
+    const photo = decodeReceiptPhoto(input.spend.photo);
+    if (!photo) throw new SubmitError("La foto del ticket no es válida", 422);
+    const cap = input.spend.capturedAt ? new Date(input.spend.capturedAt) : null;
+    receipt = {
+      amountCents: input.spend.amountCents,
+      photo,
+      capturedAt: cap && Number.isFinite(cap.getTime()) ? cap : null,
+      points: pointsForSpend(input.spend.amountCents, { pesos: r.loyaltySpendPesos, points: r.loyaltySpendPoints }),
+      ocr: input.spend.ocr ?? null,
+    };
+  }
+
+  // Puntos que se dan ahora mismo (fijos o por ticket). En modo POS se dejan pendientes hasta que
+  // SoftRestaurant cobre la cuenta de la mesa.
+  const earnNow = mode === "FIXED" ? r.loyaltyPoints : mode === "WAITER" ? (receipt?.points ?? 0) : 0;
+  const wantsPoints = !!input.phone && programOn && (earnNow > 0 || (mode === "POS" && !!tableRef));
   let loyalty: EarnResult | null = null;
   const inserted = await db.transaction(async (tx) => {
     const rows = await tx
@@ -124,7 +185,7 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
         channel: ctx.channel,
         deviceId: ctx.channel === "KIOSK" ? ctx.deviceId : null,
         // QR: viene en el enlace de la mesa. Tablet: lo escribe el mesero antes de entregarla.
-        tableRef: input.tableRef || null,
+        tableRef,
         startedAt: Number.isFinite(started) ? new Date(started) : null,
         submittedAt,
         durationSec,
@@ -142,21 +203,54 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
       (!!input.loyaltyOtpId &&
         (await consumeEarnCode(tx, {
           otpId: input.loyaltyOtpId,
-          organizationId: survey.restaurant.organizationId,
+          organizationId: r.organizationId,
           restaurantId: survey.restaurantId,
           phone: phone10,
         })));
     if (wantsPoints && !verified) {
       loyalty = { status: "unverified" };
+    } else if (wantsPoints && mode === "POS") {
+      if (!phone10) loyalty = { status: "invalid_phone" };
+      else {
+        await tx.insert(loyaltyPosClaims).values({
+          restaurantId: survey.restaurantId,
+          responseId: input.id,
+          phone: phone10,
+          tableRef: tableRef!,
+          submittedAt,
+          // La primera revisión, un par de minutos después (la cuenta casi nunca está cobrada aún).
+          nextCheckAt: new Date(submittedAt.getTime() + 2 * 60_000),
+        });
+        loyalty = { status: "pending" };
+      }
     } else if (wantsPoints) {
       loyalty = await earnForResponse(tx, {
-        organizationId: survey.restaurant.organizationId,
+        organizationId: r.organizationId,
         restaurantId: survey.restaurantId,
         responseId: input.id,
         phone: input.phone!,
-        points: survey.restaurant.loyaltyPoints,
-        earnsPerDay: survey.restaurant.loyaltyEarnsPerDay,
+        points: earnNow,
+        earnsPerDay: r.loyaltyEarnsPerDay,
         at: submittedAt,
+        spendCents: receipt?.amountCents ?? null,
+      });
+    }
+    if (receipt) {
+      const earned = (loyalty as EarnResult | null)?.status === "earned";
+      await tx.insert(loyaltyReceipts).values({
+        restaurantId: survey.restaurantId,
+        responseId: input.id,
+        deviceId: ctx.channel === "KIOSK" ? ctx.deviceId : null,
+        source: "WAITER",
+        tableRef,
+        amountCents: receipt.amountCents,
+        points: earned ? receipt.points : 0,
+        photoData: receipt.photo.data,
+        photoMime: receipt.photo.mime,
+        capturedAt: receipt.capturedAt,
+        ocrStatus: receipt.ocr?.status ?? "SKIPPED",
+        ocrTotalCents: receipt.ocr?.totalGuess ?? null,
+        ocrAmounts: receipt.ocr?.amounts ?? null,
       });
     }
     return true;
@@ -178,6 +272,7 @@ export async function submitResponse(input: SubmitInput, ctx: Context) {
     ok: true as const,
     duplicate: false,
     lowScore,
+    restaurantId: survey.restaurantId,
     loyalty: loyalty as EarnResult | null,
     alert: lowScore
       ? () =>

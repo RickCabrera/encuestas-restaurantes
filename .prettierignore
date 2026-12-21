@@ -7,3 +7,4 @@ test-results
 package-lock.json
 .scratch
 installer/build
+public/ocr
