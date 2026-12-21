@@ -304,3 +304,82 @@ describe("modo SoftRestaurant: acreditar al cobrarse", () => {
     expect(r.e).toContain("llave");
   });
 });
+
+describe("modo SoftRestaurant: cuentas reales de una mesa (forma que devuelve Yo Controlo)", () => {
+  // Misma forma y horarios que una mesa 12 real de una noche (folios cambiados).
+  const DIA: PosTableData = {
+    cuentas: [
+      {
+        folio: "9214",
+        mesa: "12",
+        abiertoAt: "2026-12-20T16:43:41.000Z",
+        cerradoAt: "2026-12-20T17:50:01.000Z",
+        comensales: 3,
+        total: "836.00",
+        cancelado: false,
+        pagos: [{ forma: "MASTERCARD", monto: "836.00" }],
+      },
+      {
+        folio: "9221",
+        mesa: "12",
+        abiertoAt: "2026-12-20T17:58:33.000Z",
+        cerradoAt: "2026-12-20T18:45:24.000Z",
+        comensales: 4,
+        total: "760.00",
+        cancelado: false,
+        pagos: [{ forma: "MASTERCARD", monto: "760.00" }],
+      },
+      {
+        folio: "9242",
+        mesa: "12",
+        abiertoAt: "2026-12-20T20:02:53.000Z",
+        cerradoAt: "2026-12-20T20:33:32.000Z",
+        comensales: 2,
+        total: "320.00",
+        cancelado: false,
+        pagos: [{ forma: "VISA", monto: "320.00" }],
+      },
+      {
+        folio: "9264",
+        mesa: "12",
+        abiertoAt: "2026-12-20T21:05:00.000Z",
+        cerradoAt: "2026-12-20T22:03:30.000Z",
+        comensales: 3,
+        total: "533.00",
+        cancelado: false,
+        pagos: [{ forma: "MASTERCARD", monto: "533.00" }],
+      },
+      {
+        folio: "9293",
+        mesa: "12",
+        abiertoAt: "2026-12-20T22:24:22.000Z",
+        cerradoAt: "2026-12-20T23:35:40.000Z",
+        comensales: 4,
+        total: "756.00",
+        cancelado: false,
+        pagos: [{ forma: "MASTERCARD", monto: "756.00" }],
+      },
+    ],
+    abiertas: [],
+  };
+  const later = new Date("2026-12-21T02:00:00Z");
+
+  it("una encuesta durante la cena toma la cuenta de esa visita", () => {
+    const { group } = matchVisit(DIA, "12", new Date("2026-12-20T20:20:00Z"), later);
+    expect(group).toMatchObject({ folios: ["9242"], totalCents: 32_000, parts: 2, shareCents: 16_000 });
+  });
+
+  it("una encuesta justo después de pagar toma la cuenta recién cobrada, no la siguiente", () => {
+    const { group } = matchVisit(DIA, "12", new Date("2026-12-20T22:10:00Z"), later);
+    expect(group?.folios).toEqual(["9264"]);
+    expect(group?.parts).toBe(3);
+  });
+
+  it("las cuentas de otras mesas que contienen el número (2, 120) no cuentan", () => {
+    const otras: PosTableData = {
+      cuentas: [...DIA.cuentas, { ...DIA.cuentas[2], folio: "1", mesa: "120" }, { ...DIA.cuentas[2], folio: "2", mesa: "2" }],
+      abiertas: [],
+    };
+    expect(matchVisit(otras, "12", new Date("2026-12-20T20:20:00Z"), later).group?.folios).toEqual(["9242"]);
+  });
+});
