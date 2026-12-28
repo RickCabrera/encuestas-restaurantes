@@ -21,6 +21,7 @@ import {
   clientBillingStatus,
   getClientOrg,
   listClientPointsBranches,
+  listClientPosActivity,
   listClientRestaurants,
   listClients,
   listClientUsers,
@@ -66,6 +67,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
     listClientPointsBranches(id),
   ]);
   const clientRewards = await listRewards(id);
+  const posActivity = await listClientPosActivity(id);
   // eslint-disable-next-line react-hooks/purity -- página del servidor: la hora de esta petición.
   const now = Date.now();
   const isDemo = isProtectedOrgName(org.name);
@@ -207,6 +209,43 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
           rewards={clientRewards.map((r) => ({ id: r.id, name: r.name, pointsCost: r.pointsCost, active: r.active }))}
         />
       </Section>
+
+      {posActivity.claims.length || posActivity.checks.length ? (
+        <Section
+          title="Actividad de SoftRestaurant"
+          description="Las últimas encuestas que esperan a que se cobre su mesa y las últimas cuentas que mandó el conector."
+        >
+          <div className="panel space-y-4 overflow-x-auto p-4 text-[14px] sm:p-5">
+            <div>
+              <h3 className="mb-2 font-semibold">Encuestas con puntos por SoftRestaurant</h3>
+              <ul className="divide-y divide-line-soft">
+                {posActivity.claims.map((c) => (
+                  <li key={c.id} className="py-2" data-claim-status={c.status}>
+                    Mesa {c.tableRef} · {c.branch} · cel. {c.phone} · {formatDateTime(c.submittedAt)} ·{" "}
+                    <strong>{c.status}</strong>
+                    {c.points ? ` · ${c.points} pts` : ""} · {c.attempts} revisiones
+                    {c.status === "PENDING" ? ` · próxima ${formatDateTime(c.nextCheckAt)}` : ""}
+                    {c.detail ? ` · ${c.detail}` : ""}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="mb-2 font-semibold">Cuentas recibidas</h3>
+              <ul className="divide-y divide-line-soft">
+                {posActivity.checks.map((c) => (
+                  <li key={c.restaurantId + c.checkKey} className="py-2" data-check-folio={c.folio}>
+                    Folio {c.folio} · mesa {c.mesa ?? "—"} · {c.guests ?? "?"} personas · abierta {formatDateTime(c.openedAt)} ·{" "}
+                    {c.closedAt ? `cobrada ${formatDateTime(c.closedAt)}` : "abierta"}
+                    {c.cancelled ? " · CANCELADA" : ""} · ${(c.totalCents / 100).toFixed(2)}
+                    {c.hasLines ? ` · ${c.lines.join(", ")}` : " · sin productos"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </Section>
+      ) : null}
 
       <Section
         title="Borrón y cuenta nueva de puntos"

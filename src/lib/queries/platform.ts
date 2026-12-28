@@ -4,6 +4,8 @@ import { db } from "@/db";
 import {
   demoRequests,
   installations,
+  loyaltyPosClaims,
+  posChecks,
   organizations,
   payments,
   restaurants,
@@ -268,4 +270,61 @@ export async function listPlatformAdmins() {
     with: { organization: { columns: { name: true, internal: true } } },
     columns: { id: true, name: true, email: true, active: true, lastLoginAt: true, organizationId: true },
   });
+}
+
+/**
+ * Lo último que pasó con SoftRestaurant en las sucursales de un cliente: las encuestas que esperan
+ * (o esperaron) a que se cobre su mesa y las cuentas que mandó el conector. Para diagnosticar.
+ */
+export async function listClientPosActivity(orgId: string) {
+  const branches = await db
+    .select({ id: restaurants.id, name: restaurants.name })
+    .from(restaurants)
+    .where(eq(restaurants.organizationId, orgId));
+  if (!branches.length) return { claims: [], checks: [] };
+  const ids = branches.map((b) => b.id);
+  const name = new Map(branches.map((b) => [b.id, b.name]));
+  const claims = await db
+    .select({
+      id: loyaltyPosClaims.id,
+      restaurantId: loyaltyPosClaims.restaurantId,
+      phone: loyaltyPosClaims.phone,
+      tableRef: loyaltyPosClaims.tableRef,
+      submittedAt: loyaltyPosClaims.submittedAt,
+      status: loyaltyPosClaims.status,
+      attempts: loyaltyPosClaims.attempts,
+      nextCheckAt: loyaltyPosClaims.nextCheckAt,
+      points: loyaltyPosClaims.points,
+      detail: loyaltyPosClaims.detail,
+    })
+    .from(loyaltyPosClaims)
+    .where(inArray(loyaltyPosClaims.restaurantId, ids))
+    .orderBy(desc(loyaltyPosClaims.submittedAt))
+    .limit(10);
+  const checks = await db
+    .select({
+      restaurantId: posChecks.restaurantId,
+      checkKey: posChecks.checkKey,
+      folio: posChecks.folio,
+      mesa: posChecks.mesa,
+      openedAt: posChecks.openedAt,
+      closedAt: posChecks.closedAt,
+      guests: posChecks.guests,
+      totalCents: posChecks.totalCents,
+      cancelled: posChecks.cancelled,
+      lines: posChecks.lines,
+    })
+    .from(posChecks)
+    .where(inArray(posChecks.restaurantId, ids))
+    .orderBy(desc(posChecks.openedAt))
+    .limit(10);
+  return {
+    claims: claims.map((c) => ({ ...c, branch: name.get(c.restaurantId) ?? "", phone: `…${c.phone.slice(-4)}` })),
+    checks: checks.map((c) => ({
+      ...c,
+      branch: name.get(c.restaurantId) ?? "",
+      lines: (c.lines ?? []).map((l) => `${l.cantidad}× ${l.nombre} $${(l.importeCents / 100).toFixed(2)}`),
+      hasLines: c.lines !== null,
+    })),
+  };
 }
