@@ -11,7 +11,7 @@ import { type PosGroup, personsForVisit, resolvePosClaims } from "@/lib/loyalty-
 import { buildLoyaltyRules } from "@/lib/loyalty-rules";
 import { createAgentPairCode } from "@/lib/pos-agent";
 import { getLoyaltyRules } from "@/lib/queries/public";
-import { connectorRelease } from "@/lib/sr-installer";
+import { connectorRelease, publicBaseUrl } from "@/lib/sr-installer";
 import { submitResponse } from "@/lib/submit-response";
 import { answersFor, createOrg, createRestaurantWithSurvey, resetDb } from "./helpers";
 
@@ -303,6 +303,7 @@ describe("conector que se actualiza solo", () => {
     const body = (await res.json()) as { agentVersion: string; agentSha256: string };
     expect(body.agentVersion).toBe("1.1.0");
     expect(body.agentSha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(connectorRelease("http://x").sha256).toBe(body.agentSha256);
+    // La huella es la del archivo que sirve ESTE servidor (con su dirección adentro).
+    expect(connectorRelease(publicBaseUrl(new Request("http://x/api"))).sha256).toBe(body.agentSha256);
   });
 });
