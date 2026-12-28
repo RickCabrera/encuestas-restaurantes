@@ -8,6 +8,7 @@ import {
   disconnectSrAgentAction,
   savePosConnectionAction,
   addClientRewardAction,
+  resetClientPointsAction,
   savePointsRulesAction,
   setClientRewardActiveAction,
   setEarnModeAction,
@@ -233,6 +234,25 @@ export function ClientRewards({
         <SubmitButton pendingText="Agregando…">Agregar premio</SubmitButton>
       </form>
     </div>
+  );
+}
+
+/** Borrón y cuenta nueva de los puntos del cliente (para cuentas de prueba). */
+export function ResetClientPoints({ organizationId, name }: { organizationId: string; name: string }) {
+  const [state, action] = useActionState(resetClientPointsAction.bind(null, organizationId), initialState);
+  return (
+    <form action={action} className="panel space-y-3 p-4 sm:p-5">
+      {state.error ? <Notice tone="red">{state.error}</Notice> : null}
+      {state.ok && state.message ? <Notice tone="green">{state.message}</Notice> : null}
+      <p className="text-[15px] text-ink-soft">
+        Borra los saldos y todo el historial de puntos de todas las sucursales: movimientos, canjes, tickets y cuentas recibidas
+        de SoftRestaurant. La configuración, los premios, el conector y las encuestas se quedan. No se puede deshacer.
+      </p>
+      <Field label={`Escribe «${name}» para confirmar`} htmlFor="reset-points-name">
+        <input id="reset-points-name" name="confirmName" required autoComplete="off" className="input w-72" />
+      </Field>
+      <SubmitButton pendingText="Borrando…">Borrar puntos del cliente</SubmitButton>
+    </form>
   );
 }
 

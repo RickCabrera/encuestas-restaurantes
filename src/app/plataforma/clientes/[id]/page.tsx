@@ -28,7 +28,14 @@ import {
 } from "@/lib/queries/platform";
 import { LinkModal } from "../../link-modal";
 import { PcModePicker } from "./pc-mode";
-import { type AgentInfo, ClientRewards, EarnModeForm, PointsRulesForm, PosConnectionForm } from "./points-config";
+import {
+  type AgentInfo,
+  ClientRewards,
+  ResetClientPoints,
+  EarnModeForm,
+  PointsRulesForm,
+  PosConnectionForm,
+} from "./points-config";
 import { listRewards } from "@/lib/loyalty";
 import { EARN_MODE_LABEL, rateLabel } from "@/lib/loyalty-rate";
 
@@ -199,6 +206,13 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
           organizationId={id}
           rewards={clientRewards.map((r) => ({ id: r.id, name: r.name, pointsCost: r.pointsCost, active: r.active }))}
         />
+      </Section>
+
+      <Section
+        title="Borrón y cuenta nueva de puntos"
+        description="Para cuentas de prueba: deja todos los saldos en cero y borra el historial de puntos."
+      >
+        <ResetClientPoints organizationId={org.id} name={org.name} />
       </Section>
 
       <Section title="Datos del cliente" description="Para saber a quién llamar. Solo los ve el equipo de Cuéntanos.">

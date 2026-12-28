@@ -12,6 +12,7 @@ import { PosError, testPosConnection } from "@/lib/loyalty-pos";
 import type { EarnMode } from "@/lib/loyalty-rate";
 import { z } from "zod";
 import { createAgentPairCode } from "@/lib/pos-agent";
+import { resetOrganizationLoyalty } from "@/lib/loyalty-reset";
 
 /**
  * Configuración de puntos que solo hace el equipo de Cuéntanos (Administración → Clientes): cómo
@@ -217,4 +218,27 @@ export async function setClientRewardActiveAction(organizationId: string, reward
     .set({ active, updatedAt: new Date() })
     .where(and(eq(loyaltyRewards.id, rewardId), eq(loyaltyRewards.organizationId, organizationId)));
   refresh(organizationId);
+}
+
+/**
+ * Borra todos los puntos de un cliente (saldos, movimientos, tickets, cuentas de SoftRestaurant y
+ * códigos). Para cuentas de prueba. Hay que escribir el nombre exacto del cliente para confirmar.
+ */
+export async function resetClientPointsAction(organizationId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requirePlatformAdmin();
+  if (!isUuid(organizationId)) return { error: "Cliente no encontrado." };
+  const [org] = await db
+    .select({ id: organizations.id, name: organizations.name })
+    .from(organizations)
+    .where(eq(organizations.id, organizationId));
+  if (!org) return { error: "Cliente no encontrado." };
+  const typed = String(fd.get("confirmName") ?? "").trim();
+  if (typed !== org.name.trim()) return { error: `Para confirmar, escribe el nombre exacto del cliente: ${org.name}` };
+  const counts = await resetOrganizationLoyalty(organizationId);
+  logger.info("platform.loyalty_reset", { by: me.id, organizationId, ...counts });
+  refresh(organizationId);
+  return {
+    ok: true,
+    message: `Listo: se borraron ${counts.transactions} movimientos de puntos, ${counts.receipts} tickets y ${counts.posChecks} cuentas de SoftRestaurant. Todos los saldos quedaron en cero.`,
+  };
 }
