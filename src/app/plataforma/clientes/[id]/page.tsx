@@ -172,6 +172,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                         personShare: b.personShare,
                         nightFromHour: b.nightFromHour,
                         nightEarnPercent: b.nightEarnPercent,
+                        earnsPerDay: b.earnsPerDay,
                         nightRedeemPercent: b.nightRedeemPercent,
                         rules: b.rules,
                       }}

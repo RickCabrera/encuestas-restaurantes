@@ -59,6 +59,7 @@ export type PointsRules = {
   personShare: "HOST" | "EACH";
   nightFromHour: number | null;
   nightEarnPercent: number;
+  earnsPerDay: number;
   nightRedeemPercent: number;
   rules: string | null;
 };
@@ -146,6 +147,16 @@ export function PointsRulesForm({ branch, slug, mode }: { branch: { id: string }
             min={1}
             max={100}
             defaultValue={branch.nightEarnPercent}
+            className="input w-full"
+          />
+        </Field>
+        <Field label="Veces por día que un celular puede ganar puntos aquí" htmlFor={id("epd")}>
+          <input
+            id={id("epd")}
+            name="earnsPerDay"
+            type="number"
+            min={1}
+            defaultValue={branch.earnsPerDay}
             className="input w-full"
           />
         </Field>

@@ -19,7 +19,7 @@ vi.mock("@/lib/auth", async (orig) => ({
 }));
 
 const { saveSurveyPointsAction } = await import("@/app/actions/loyalty");
-const { setEarnModeAction, createSrAgentCodeAction } = await import("@/app/actions/platform-loyalty");
+const { setEarnModeAction, createSrAgentCodeAction, savePointsRulesAction } = await import("@/app/actions/platform-loyalty");
 
 beforeEach(resetDb);
 afterAll(resetDb);
@@ -80,5 +80,27 @@ describe("modo de puntos: solo el equipo de Cuéntanos", () => {
     expect((await save("0")).ok).toBe(true);
     expect((await branch(id)).loyaltySplitBills).toBe(false);
     expect((await save("talvez")).error).toBeTruthy();
+  });
+});
+
+describe("reglas de puntos desde la plataforma", () => {
+  const rules = {
+    basis: "PERSONS",
+    personPoints: "1",
+    personProduct: "BUFFET",
+    personShare: "HOST",
+    nightFromHour: "18",
+    nightEarnPercent: "50",
+    nightRedeemPercent: "100",
+    rules: "",
+  };
+  it("el equipo de Cuéntanos cambia las veces por día; sin el campo se queda como estaba", async () => {
+    const id = await setup();
+    ctx.platform = true;
+    expect((await savePointsRulesAction(id, { ok: false }, form({ ...rules, earnsPerDay: "5" }))).ok).toBe(true);
+    expect((await branch(id)).loyaltyEarnsPerDay).toBe(5);
+    expect((await savePointsRulesAction(id, { ok: false }, form(rules))).ok).toBe(true);
+    expect((await branch(id)).loyaltyEarnsPerDay).toBe(5);
+    expect((await savePointsRulesAction(id, { ok: false }, form({ ...rules, earnsPerDay: "0" }))).error).toMatch(/Al menos 1/);
   });
 });

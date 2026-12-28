@@ -146,6 +146,7 @@ export async function listClientPointsBranches(orgId: string) {
       personShare: restaurants.loyaltyPersonShare,
       nightFromHour: restaurants.loyaltyNightFromHour,
       nightEarnPercent: restaurants.loyaltyNightEarnPercent,
+      earnsPerDay: restaurants.loyaltyEarnsPerDay,
       nightRedeemPercent: restaurants.loyaltyNightRedeemPercent,
       rules: restaurants.loyaltyRules,
       slug: restaurants.slug,

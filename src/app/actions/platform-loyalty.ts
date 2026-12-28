@@ -13,6 +13,7 @@ import type { EarnMode } from "@/lib/loyalty-rate";
 import { z } from "zod";
 import { createAgentPairCode } from "@/lib/pos-agent";
 import { resetOrganizationLoyalty } from "@/lib/loyalty-reset";
+import { MAX_EARNS_PER_DAY } from "@/lib/loyalty";
 
 /**
  * Configuración de puntos que solo hace el equipo de Cuéntanos (Administración → Clientes): cómo
@@ -154,6 +155,16 @@ const rulesSchema = z.object({
     }),
   nightEarnPercent: z.coerce.number().int().min(1).max(100),
   nightRedeemPercent: z.coerce.number().int().min(1).max(100),
+  // Opcional: sin el campo, se queda como está.
+  earnsPerDay: z.preprocess(
+    (v) => (v === undefined || v === "" ? undefined : v),
+    z.coerce
+      .number()
+      .int("Usa números enteros")
+      .min(1, "Al menos 1 vez por día")
+      .max(MAX_EARNS_PER_DAY, `Máximo ${MAX_EARNS_PER_DAY} veces por día`)
+      .optional(),
+  ),
   rules: z
     .string()
     .max(2000, "Máximo 2000 letras")
@@ -181,6 +192,7 @@ export async function savePointsRulesAction(restaurantId: string, _prev: ActionS
       loyaltyNightFromHour: v.nightFromHour,
       loyaltyNightEarnPercent: v.nightEarnPercent,
       loyaltyNightRedeemPercent: v.nightRedeemPercent,
+      ...(v.earnsPerDay !== undefined ? { loyaltyEarnsPerDay: v.earnsPerDay } : {}),
       loyaltyRules: v.rules,
     })
     .where(eq(restaurants.id, restaurantId));
