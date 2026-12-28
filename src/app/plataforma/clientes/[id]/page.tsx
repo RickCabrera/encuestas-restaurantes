@@ -28,7 +28,8 @@ import {
 } from "@/lib/queries/platform";
 import { LinkModal } from "../../link-modal";
 import { PcModePicker } from "./pc-mode";
-import { type AgentInfo, EarnModeForm, PointsRulesForm, PosConnectionForm } from "./points-config";
+import { type AgentInfo, ClientRewards, EarnModeForm, PointsRulesForm, PosConnectionForm } from "./points-config";
+import { listRewards } from "@/lib/loyalty";
 import { EARN_MODE_LABEL, rateLabel } from "@/lib/loyalty-rate";
 
 function minutesAgo(d: Date, now: number) {
@@ -57,6 +58,7 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
     listInstallations(id),
     listClientPointsBranches(id),
   ]);
+  const clientRewards = await listRewards(id);
   // eslint-disable-next-line react-hooks/purity -- página del servidor: la hora de esta petición.
   const now = Date.now();
   const isDemo = isProtectedOrgName(org.name);
@@ -188,6 +190,16 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
           </div>
         </Section>
       ) : null}
+
+      <Section
+        title="Premios"
+        description="El catálogo de premios del cliente (lo mismo que ve su administrador en Puntos → Premios)."
+      >
+        <ClientRewards
+          organizationId={id}
+          rewards={clientRewards.map((r) => ({ id: r.id, name: r.name, pointsCost: r.pointsCost, active: r.active }))}
+        />
+      </Section>
 
       <Section title="Datos del cliente" description="Para saber a quién llamar. Solo los ve el equipo de Cuéntanos.">
         <div className="panel p-5">

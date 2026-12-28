@@ -54,10 +54,13 @@ export function buildLoyaltyRules(p: RulesInput): LoyaltyRules {
     rules.push("Los puntos por consumo solo se ganan en la tablet del restaurante.");
   } else if (p.basis === "PERSONS") {
     rules.push(
-      `Ganas ${pts(p.personPoints)} por cada persona de tu mesa${product ? ` (cada ${product} cobrado cuenta como una persona)` : ""}. Se suman cuando se cobra la cuenta.`,
+      `Ganas ${pts(p.personPoints)} por cada persona de tu mesa${product ? ` (cada ${product} que se cobra cuenta como una persona)` : ""}. Se suman cuando se cobra la cuenta.`,
     );
     rules.push("Los puntos de la mesa son para quien deja su celular primero.");
-    if (product) rules.push(`Un ${product} sin costo, como el del cumpleañero, no suma puntos: no aplica con otras promociones.`);
+    if (product)
+      rules.push(
+        `Si un ${product} se cobra en $0 (por ejemplo, el del cumpleañero), no suma puntos: no aplica con otras promociones.`,
+      );
     if (p.nightFromHour !== null && p.nightEarnPercent < 100)
       rules.push(`Desde ${nightLabel(p.nightFromHour)}, cada persona da ${share(p.nightEarnPercent, p.personPoints)}.`);
   } else {

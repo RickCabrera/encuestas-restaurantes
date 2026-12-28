@@ -487,8 +487,8 @@ export function SurveyRunner({
                 {persons ? (
                   <span className="mt-2 block">
                     {persons.points === 1 ? "1 punto" : `${persons.points} puntos`} por cada persona
-                    {persons.product ? ` (cada ${persons.product.toLowerCase()})` : ""}. Se suman cuando se cobre la cuenta de tu
-                    mesa.
+                    {persons.product ? ` (cada ${persons.product.toLowerCase()} que se cobra)` : ""}. Se suman cuando se cobre la
+                    cuenta de tu mesa.
                   </span>
                 ) : posMode && spendRate ? (
                   <span className="mt-2 block">{rateLabel(spendRate)}. Se suman cuando se cobre la cuenta de tu mesa.</span>
@@ -809,7 +809,9 @@ export function SurveyRunner({
             {/gracias/i.test(survey.closingText) ? null : (
               <p className="mt-4 text-lg text-ink-soft">Gracias por tomarte el tiempo.</p>
             )}
-            {sentPhone ? <LoyaltyNote outcome={outcome} phone={sentPhone} points={points} pos={posMode} /> : null}
+            {sentPhone ? (
+              <LoyaltyNote outcome={outcome} phone={sentPhone} points={points} pos={posMode} byPersons={!!persons} />
+            ) : null}
             {doneNote ? <div className="mt-6 text-sm text-ink-faint">{doneNote}</div> : null}
           </div>
         ) : null}
@@ -908,7 +910,9 @@ function LoyaltyNote({
   phone,
   points,
   pos,
+  byPersons = false,
 }: {
+  byPersons?: boolean;
   outcome: LoyaltyOutcome | null;
   phone: string;
   points: number;
@@ -948,7 +952,8 @@ function LoyaltyNote({
     return (
       <div className={box}>
         <p className="text-ink-soft">
-          Tus puntos se suman al celular {maskPhone(phone)} en cuanto se cobre la cuenta de tu mesa, según lo que consumiste.
+          Tus puntos se suman al celular {maskPhone(phone)} en cuanto se cobre la cuenta de tu mesa,{" "}
+          {byPersons ? "según las personas de tu mesa" : "según lo que consumiste"}.
         </p>
       </div>
     );

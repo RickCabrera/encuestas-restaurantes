@@ -7,7 +7,9 @@ import {
   disconnectPosAction,
   disconnectSrAgentAction,
   savePosConnectionAction,
+  addClientRewardAction,
   savePointsRulesAction,
+  setClientRewardActiveAction,
   setEarnModeAction,
 } from "@/app/actions/platform-loyalty";
 import { Button } from "@/components/ui/button";
@@ -170,6 +172,67 @@ export function PointsRulesForm({ branch, slug, mode }: { branch: { id: string }
         <SubmitButton pendingText="Guardando…">Guardar reglas</SubmitButton>
       </div>
     </form>
+  );
+}
+
+/** Premios del catálogo del cliente: el equipo de Cuéntanos puede agregarlos y apagarlos. */
+export function ClientRewards({
+  organizationId,
+  rewards,
+}: {
+  organizationId: string;
+  rewards: { id: string; name: string; pointsCost: number; active: boolean }[];
+}) {
+  const [state, action] = useActionState(addClientRewardAction.bind(null, organizationId), initialState);
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <div className="panel space-y-4 p-4 sm:p-5">
+      {rewards.length ? (
+        <ul className="divide-y divide-line-soft">
+          {rewards.map((r) => (
+            <li key={r.id} className="flex items-center justify-between gap-3 py-2">
+              <span className={r.active ? "" : "text-ink-faint line-through"}>
+                {r.name} · {r.pointsCost.toLocaleString("es-MX")} pts
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    await setClientRewardActiveAction(organizationId, r.id, !r.active);
+                    router.refresh();
+                  })
+                }
+              >
+                {r.active ? "Desactivar" : "Activar"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[15px] text-ink-soft">Este cliente todavía no tiene premios.</p>
+      )}
+      <form action={action} className="flex flex-wrap items-end gap-3 border-t border-line-soft pt-4">
+        {state.error ? <Notice tone="red">{state.error}</Notice> : null}
+        {state.ok && state.message ? <Notice tone="green">{state.message}</Notice> : null}
+        <Field label="Premio" htmlFor="client-reward-name">
+          <input
+            id="client-reward-name"
+            name="name"
+            required
+            maxLength={80}
+            placeholder="p. ej. Buffet gratis"
+            className="input w-64"
+          />
+        </Field>
+        <Field label="Puntos que cuesta" htmlFor="client-reward-cost">
+          <input id="client-reward-cost" name="pointsCost" type="number" min={1} required className="input w-32" />
+        </Field>
+        <SubmitButton pendingText="Agregando…">Agregar premio</SubmitButton>
+      </form>
+    </div>
   );
 }
 

@@ -262,9 +262,9 @@ describe("reglas del juego", () => {
     await db.insert(s.loyaltyRewards).values({ organizationId: c.org.id, name: "Buffet gratis", pointsCost: 10 });
     const rules = await getLoyaltyRules(c.r.restaurant.id);
     const text = rules!.rules.join(" | ");
-    expect(text).toContain("Ganas 1 punto por cada persona de tu mesa (cada buffet cobrado cuenta como una persona)");
+    expect(text).toContain("Ganas 1 punto por cada persona de tu mesa (cada buffet que se cobra cuenta como una persona)");
     expect(text).toContain("para quien deja su celular primero");
-    expect(text).toContain("como el del cumpleañero, no suma puntos");
+    expect(text).toContain("(por ejemplo, el del cumpleañero), no suma puntos");
     expect(text).toContain("Desde las 6 de la tarde, al canjear, cada punto vale la mitad");
     expect(text).toContain("vencen a los 3 meses");
     expect(text).toContain("Premio: Buffet gratis, por 10 puntos.");

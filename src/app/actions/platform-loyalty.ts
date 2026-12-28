@@ -1,9 +1,9 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { restaurants } from "@/db/schema";
+import { loyaltyRewards, organizations, restaurants } from "@/db/schema";
 import type { ActionState } from "@/lib/action-state";
 import { requirePlatformAdmin } from "@/lib/auth";
 import { isUuid } from "@/lib/ids";
@@ -186,4 +186,35 @@ export async function savePointsRulesAction(restaurantId: string, _prev: ActionS
   logger.info("platform.loyalty_rules", { by: found.me.id, restaurantId, basis: v.basis });
   refresh(found.r.organizationId);
   return { ok: true, message: "Guardado." };
+}
+
+const clientRewardSchema = z.object({
+  name: z.string().trim().min(2, "Escribe el nombre del premio").max(80),
+  description: z.string().trim().max(200).default(""),
+  pointsCost: z.coerce.number().int("Usa números enteros").min(1, "Debe costar al menos 1 punto").max(1_000_000),
+});
+
+/** El equipo de Cuéntanos agrega un premio al catálogo de un cliente (lo mismo que hace su administrador). */
+export async function addClientRewardAction(organizationId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requirePlatformAdmin();
+  if (!isUuid(organizationId)) return { error: "Cliente no encontrado." };
+  const parsed = clientRewardSchema.safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Revisa los datos." };
+  const [org] = await db.select({ id: organizations.id }).from(organizations).where(eq(organizations.id, organizationId));
+  if (!org) return { error: "Cliente no encontrado." };
+  await db.insert(loyaltyRewards).values({ ...parsed.data, organizationId });
+  logger.info("platform.reward_created", { by: me.id, organizationId });
+  refresh(organizationId);
+  return { ok: true, message: "Premio agregado." };
+}
+
+/** Activa o desactiva un premio de un cliente (no se borran: los canjes pasados lo nombran). */
+export async function setClientRewardActiveAction(organizationId: string, rewardId: string, active: boolean) {
+  await requirePlatformAdmin();
+  if (!isUuid(organizationId) || !isUuid(rewardId)) return;
+  await db
+    .update(loyaltyRewards)
+    .set({ active, updatedAt: new Date() })
+    .where(and(eq(loyaltyRewards.id, rewardId), eq(loyaltyRewards.organizationId, organizationId)));
+  refresh(organizationId);
 }
