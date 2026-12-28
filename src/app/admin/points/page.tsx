@@ -8,7 +8,7 @@ import { Badge, EmptyState, Notice, PageHeader, Section, Stat } from "@/componen
 import { requireUser } from "@/lib/auth";
 import { formatDateTime } from "@/lib/dates";
 import { parseFilters } from "@/lib/filters";
-import { getLoyaltyOverview, getLoyaltySettings, getMember, listRewards } from "@/lib/loyalty";
+import { getLoyaltyOverview, getLoyaltySettings, getMember, listRewards, rewardWithCostNow } from "@/lib/loyalty";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { loyaltyVerificationEnabled } from "@/lib/whatsapp";
 import { listAccessibleRestaurants } from "@/lib/queries/restaurants";
@@ -130,7 +130,16 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
   // ---------- Ficha de un celular ----------
   if (tel) {
     const member = phone ? await getMember(user, phone) : null;
-    const rewards = member ? await listRewards(user.organizationId, { activeOnly: true }) : [];
+    // Lo que cuesta cada premio ahora en la sucursal elegida (de noche puede costar más).
+    const branchForCost = f.restaurantId ?? rs[0]?.id ?? null;
+    const rewards = member
+      ? await Promise.all(
+          (await listRewards(user.organizationId, { activeOnly: true })).map((r) =>
+            branchForCost ? rewardWithCostNow(branchForCost, r) : { ...r, baseCost: r.pointsCost },
+          ),
+        )
+      : [];
+    const nightPricing = rewards.some((r) => r.pointsCost !== r.baseCost);
     return (
       <>
         {header}
@@ -169,6 +178,11 @@ export default async function PointsPage({ searchParams }: { searchParams: Promi
                 className="mt-0"
               >
                 <div className="panel p-5">
+                  {nightPricing ? (
+                    <p className="mb-4 text-[14px] text-ink-soft">
+                      Horario de noche: cada punto vale menos, así que los premios cuestan más puntos.
+                    </p>
+                  ) : null}
                   {rewards.length === 0 ? (
                     <p className="text-sm text-ink-soft">
                       No hay premios activos.{" "}

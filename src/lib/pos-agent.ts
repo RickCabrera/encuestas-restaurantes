@@ -105,6 +105,18 @@ export const syncSchema = z.object({
           .array(z.object({ forma: text(60), monto: money }))
           .max(50)
           .optional(),
+        // Conector 1.1+: productos de la cuenta (para contar personas por producto y cortesías).
+        partidas: z
+          .array(
+            z.object({
+              clave: text(40).nullable().optional(),
+              nombre: text(120).nullable().optional(),
+              cantidad: z.union([z.number(), z.string().regex(/^-?\d+(\.\d+)?$/)]).transform(Number),
+              importe: money,
+            }),
+          )
+          .max(200)
+          .optional(),
       }),
     )
     .max(MAX_CHECKS_PER_SYNC),
@@ -142,6 +154,15 @@ export async function ingestAgentSync(restaurantId: string, input: SyncInput) {
         tipCents: c.propina ?? 0,
         cancelled: c.cancelado ?? false,
         payments: (c.pagos ?? []).map((p) => ({ forma: p.forma, monto: cents(p.monto) })),
+        // Un conector viejo no manda productos: null (no "sin productos").
+        lines: c.partidas
+          ? c.partidas.map((l) => ({
+              clave: l.clave ?? null,
+              nombre: l.nombre ?? l.clave ?? "",
+              cantidad: l.cantidad,
+              importeCents: l.importe,
+            }))
+          : null,
         updatedAt: now,
       }));
       if (batch.length === 0) continue;
@@ -160,6 +181,7 @@ export async function ingestAgentSync(restaurantId: string, input: SyncInput) {
             tipCents: sql`excluded.tip_cents`,
             cancelled: sql`excluded.cancelled`,
             payments: sql`excluded.payments`,
+            lines: sql`excluded.lines`,
             updatedAt: sql`excluded.updated_at`,
           },
         });
@@ -226,6 +248,7 @@ export async function localTableChecks(
       total: cents(c.totalCents),
       cancelado: c.cancelled,
       pagos: c.payments,
+      partidas: c.lines ?? undefined,
     })),
     abiertas: fresh ? snap.tables.filter((t) => (t.mesa ?? "").toLowerCase().includes(buscada.toLowerCase())) : [],
   };

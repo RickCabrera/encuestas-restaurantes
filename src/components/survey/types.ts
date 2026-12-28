@@ -27,6 +27,10 @@ export type RunnerSurvey = {
   loyaltySpend?: { pesos: number; points: number };
   /** Modo mesero: la tablet deja pagar la cuenta en partes (cada comensal registra lo que pagó). */
   loyaltySplitBills?: boolean;
+  /** Modo SoftRestaurant por persona: puntos por persona y el producto que cuenta una persona. */
+  loyaltyPersons?: { points: number; product: string | null } | null;
+  /** "Reglas del juego" del programa de puntos (se muestran junto al celular). */
+  loyaltyRules?: string[] | null;
 };
 
 export type RunnerRestaurant = {

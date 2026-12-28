@@ -7,6 +7,7 @@ import {
   disconnectPosAction,
   disconnectSrAgentAction,
   savePosConnectionAction,
+  savePointsRulesAction,
   setEarnModeAction,
 } from "@/app/actions/platform-loyalty";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,130 @@ export function EarnModeForm({
         {branch.mode === "WAITER" ? (branch.split ? " · Permite dividir la cuenta" : " · Sin dividir la cuenta") : ""}. La tasa,
         las veces por día y si se divide la cuenta los elige el restaurante en su panel (Puntos → Premios y configuración).
       </p>
+    </form>
+  );
+}
+
+export type PointsRules = {
+  posBasis: "SPEND" | "PERSONS";
+  personPoints: number;
+  personProduct: string | null;
+  personShare: "HOST" | "EACH";
+  nightFromHour: number | null;
+  nightEarnPercent: number;
+  nightRedeemPercent: number;
+  rules: string | null;
+};
+
+/**
+ * Reglas de puntos de la sucursal (solo el equipo de Cuéntanos): con SoftRestaurant, si los puntos
+ * salen del consumo o de las personas de la mesa; el horario de noche; y reglas propias que salen en
+ * "Reglas del juego".
+ */
+export function PointsRulesForm({ branch, slug, mode }: { branch: { id: string } & PointsRules; slug: string; mode: EarnMode }) {
+  const [state, action] = useActionState(savePointsRulesAction.bind(null, branch.id), initialState);
+  const [basis, setBasis] = useState(branch.posBasis);
+  const id = (k: string) => `${k}-${branch.id}`;
+  return (
+    <form action={action} className="mt-4 space-y-4 border-t border-line-soft pt-4">
+      {state.error ? <Notice tone="red">{state.error}</Notice> : null}
+      {state.ok && state.message ? <Notice tone="green">{state.message}</Notice> : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Con SoftRestaurant, los puntos salen de" htmlFor={id("basis")}>
+          <select
+            id={id("basis")}
+            name="basis"
+            value={basis}
+            onChange={(e) => setBasis(e.target.value as "SPEND" | "PERSONS")}
+            className="input w-full"
+          >
+            <option value="SPEND">El consumo de la cuenta (tasa del restaurante)</option>
+            <option value="PERSONS">Las personas de la mesa</option>
+          </select>
+        </Field>
+        <Field label="Puntos por persona" htmlFor={id("pp")}>
+          <input
+            id={id("pp")}
+            name="personPoints"
+            type="number"
+            min={1}
+            max={1000}
+            defaultValue={branch.personPoints}
+            className="input w-full"
+          />
+        </Field>
+        <Field label="Producto que cuenta una persona" htmlFor={id("prod")}>
+          <input
+            id={id("prod")}
+            name="personProduct"
+            placeholder="p. ej. BUFFET (vacío: las personas que captura el mesero)"
+            defaultValue={branch.personProduct ?? ""}
+            className="input w-full"
+          />
+        </Field>
+        <Field label="A quién van los puntos de la mesa" htmlFor={id("share")}>
+          <select id={id("share")} name="personShare" defaultValue={branch.personShare} className="input w-full">
+            <option value="HOST">Todos al primer celular que se registra</option>
+            <option value="EACH">Cada celular gana lo de una persona</option>
+          </select>
+        </Field>
+        <Field label="Horario de noche desde (hora, 0 a 23)" htmlFor={id("night")}>
+          <input
+            id={id("night")}
+            name="nightFromHour"
+            type="number"
+            min={0}
+            max={23}
+            placeholder="Vacío: no hay"
+            defaultValue={branch.nightFromHour ?? ""}
+            className="input w-full"
+          />
+        </Field>
+        <Field label="De noche, al canjear, cada punto vale (%)" htmlFor={id("nr")}>
+          <input
+            id={id("nr")}
+            name="nightRedeemPercent"
+            type="number"
+            min={1}
+            max={100}
+            defaultValue={branch.nightRedeemPercent}
+            className="input w-full"
+          />
+        </Field>
+        <Field label="De noche, al ganar, cada persona da (% de sus puntos)" htmlFor={id("ne")}>
+          <input
+            id={id("ne")}
+            name="nightEarnPercent"
+            type="number"
+            min={1}
+            max={100}
+            defaultValue={branch.nightEarnPercent}
+            className="input w-full"
+          />
+        </Field>
+      </div>
+      <Field label="Reglas propias para «Reglas del juego» (una por renglón)" htmlFor={id("rules")}>
+        <textarea
+          id={id("rules")}
+          name="rules"
+          rows={3}
+          maxLength={2000}
+          placeholder="p. ej. No aplica con otras promociones."
+          defaultValue={branch.rules ?? ""}
+          className="input w-full"
+        />
+      </Field>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-[13px] text-ink-soft">
+          {mode === "POS" && basis === "PERSONS"
+            ? "Un producto en $0 (cumpleañero, cortesía) no cuenta como persona. Para contar productos hace falta el conector directo 1.1 o más nuevo."
+            : "Las reglas propias y el horario de noche de los canjes aplican en cualquier modo."}{" "}
+          <a href={`/r/${slug}/reglas`} target="_blank" rel="noreferrer" className="link">
+            Ver «Reglas del juego»
+          </a>
+        </p>
+        <SubmitButton pendingText="Guardando…">Guardar reglas</SubmitButton>
+      </div>
     </form>
   );
 }

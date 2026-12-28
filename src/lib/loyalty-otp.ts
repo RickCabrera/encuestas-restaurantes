@@ -6,7 +6,7 @@ import { loyaltyOtps, loyaltyRewards, organizations, restaurants, surveys } from
 import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
-import { earnsToday, getBalance, LoyaltyError } from "./loyalty";
+import { earnsToday, getBalance, LoyaltyError, rewardWithCostNow } from "./loyalty";
 import { isTrustedDevice } from "./loyalty-trusted-device";
 import { maskPhone, normalizePhone } from "./phone";
 import { rateLimit } from "./rate-limit";
@@ -303,10 +303,11 @@ export async function requestRedeemCode(
   const phone = normalizePhone(input.phone);
   if (!phone) return { status: "invalid_phone" };
   if (!user.restaurantIds.includes(input.restaurantId)) throw new LoyaltyError("Elige una sucursal");
-  const reward = await db.query.loyaltyRewards.findFirst({
+  const found = await db.query.loyaltyRewards.findFirst({
     where: and(eq(loyaltyRewards.id, input.rewardId), eq(loyaltyRewards.organizationId, user.organizationId)),
   });
-  if (!reward || !reward.active) throw new LoyaltyError("Ese premio ya no está disponible");
+  if (!found || !found.active) throw new LoyaltyError("Ese premio ya no está disponible");
+  const reward = await rewardWithCostNow(input.restaurantId, found);
   const balance = await getBalance(user.organizationId, phone);
   if (balance < reward.pointsCost) {
     throw new LoyaltyError(
@@ -415,7 +416,10 @@ export async function inboundStatus(
 }
 
 export type InboundResult =
-  { status: "verified" } | { status: "mismatch"; maskedPhone: string } | { status: "expired" } | { status: "not_found" };
+  | { status: "verified"; restaurantId?: string }
+  | { status: "mismatch"; maskedPhone: string }
+  | { status: "expired" }
+  | { status: "not_found" };
 
 /**
  * Llegó un mensaje al WhatsApp de Cuéntanos (webhook). `fromWaId` lo pone Meta (no se puede
@@ -442,7 +446,7 @@ export async function confirmInbound(fromWaId: string, text: string): Promise<In
     .limit(1);
   const otp = rows[0];
   if (!otp) return { status: "not_found" };
-  if (otp.verifiedAt) return { status: "verified" };
+  if (otp.verifiedAt) return { status: "verified", restaurantId: otp.restaurantId };
   if (otp.expiresAt.getTime() < Date.now()) return { status: "expired" };
   const phone = normalizePhone(fromWaId);
   if (phone !== otp.phone) {
@@ -454,7 +458,7 @@ export async function confirmInbound(fromWaId: string, text: string): Promise<In
     .set({ verifiedAt: new Date(), deliveryStatus: "inbound_verified" })
     .where(eq(loyaltyOtps.id, otp.id));
   logger.info("loyalty.inbound_verified", { restaurantId: otp.restaurantId });
-  return { status: "verified" };
+  return { status: "verified", restaurantId: otp.restaurantId };
 }
 
 // ───────── Canjear desde la tablet ─────────
@@ -471,10 +475,11 @@ export async function requestRedeemFromDevice(
 ): Promise<RequestCodeResult> {
   const phone = normalizePhone(input.phone);
   if (!phone) return { status: "invalid_phone" };
-  const reward = await db.query.loyaltyRewards.findFirst({
+  const found = await db.query.loyaltyRewards.findFirst({
     where: and(eq(loyaltyRewards.id, input.rewardId), eq(loyaltyRewards.organizationId, device.organizationId)),
   });
-  if (!reward || !reward.active) throw new LoyaltyError("Ese premio ya no está disponible.");
+  if (!found || !found.active) throw new LoyaltyError("Ese premio ya no está disponible.");
+  const reward = await rewardWithCostNow(device.restaurantId, found);
   const balance = await getBalance(device.organizationId, phone);
   if (balance < reward.pointsCost) {
     throw new LoyaltyError(

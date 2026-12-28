@@ -1,7 +1,16 @@
 import "server-only";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { loyaltyPosClaims, loyaltyReceipts, organizations, restaurants } from "@/db/schema";
+import {
+  loyaltyPointFractions,
+  loyaltyPosClaims,
+  loyaltyReceipts,
+  organizations,
+  type PosBasis,
+  type PosLine,
+  restaurants,
+} from "@/db/schema";
+import { hourInTz } from "./loyalty-night";
 import { earnForResponse } from "./loyalty";
 import { pointsForSpend } from "./loyalty-rate";
 import { logger } from "./logger";
@@ -29,6 +38,8 @@ export type PosCheck = {
   total: string;
   cancelado: boolean;
   pagos: { forma: string; monto: string }[];
+  /** Solo el conector directo 1.1+: los productos de la cuenta. Yo Controlo no los manda. */
+  partidas?: PosLine[];
 };
 export type PosOpen = { mesa: string | null; folio: string | null; abiertoAt: string; total: string };
 export type PosTableData = { cuentas: PosCheck[]; abiertas: PosOpen[] };
@@ -153,6 +164,74 @@ export function matchVisit(
   };
 }
 
+const fold = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+export type PersonsRule = {
+  /** Puntos por persona. */
+  personPoints: number;
+  /** Texto del nombre del producto que cuenta una persona (BUFFET). Vacío: los comensales. */
+  product: string | null;
+  /** Desde esta hora local rige el horario de noche (null: no hay). */
+  nightFromHour: number | null;
+  /** % de los puntos que da cada persona de noche (50 = medio punto). */
+  nightPercent: number;
+};
+
+export type PersonsCount = {
+  persons: number;
+  /** Productos de persona cobrados en $0 (cortesía, cumpleañero): no cuentan. */
+  free: number;
+  /** De dónde salió: los productos de la cuenta o los comensales que capturó el mesero. */
+  source: "products" | "guests";
+  night: boolean;
+  /** Puntos en décimas (medio punto = 5). */
+  tenths: number;
+};
+
+/**
+ * Personas de una visita y los puntos que dan. Con producto configurado (p. ej. BUFFET) y los
+ * productos de la cuenta a la mano (conector directo 1.1+), cada uno cobrado es una persona y el que
+ * se cobró en $0 (el cumpleañero, una cortesía) no cuenta: así no aplica con otras promociones. Si
+ * no hay productos (Yo Controlo o un conector viejo), se usan los comensales que capturó el mesero.
+ * De noche (cobrada desde `nightFromHour`) cada persona da `nightPercent` % de sus puntos.
+ */
+export function personsForVisit(group: PosGroup, rule: PersonsRule): PersonsCount {
+  const want = rule.product ? fold(rule.product) : "";
+  const withLines = !!want && group.checks.every((c) => Array.isArray(c.partidas));
+  let persons = 0;
+  let free = 0;
+  if (withLines) {
+    for (const c of group.checks)
+      for (const l of c.partidas ?? []) {
+        if (!fold(l.nombre ?? "").includes(want)) continue;
+        const qty = Math.max(0, Math.round(Number(l.cantidad) || 0));
+        if (l.importeCents > 0) persons += qty;
+        else free += qty;
+      }
+  } else {
+    persons = group.checks.reduce((sum, c) => sum + Math.max(1, Number(c.comensales) || 1), 0);
+  }
+  const closedAt = Math.max(...group.checks.map((c) => Date.parse(c.cerradoAt ?? c.abiertoAt)));
+  const night = rule.nightFromHour !== null && hourInTz(new Date(closedAt)) >= rule.nightFromHour;
+  const percent = night ? rule.nightPercent : 100;
+  return {
+    persons,
+    free,
+    source: withLines ? "products" : "guests",
+    night,
+    tenths: Math.floor((persons * rule.personPoints * percent) / 10),
+  };
+}
+
+/** "3", "1.5", "0.5" puntos. */
+export const tenthsLabel = (t: number) => (t % 10 === 0 ? String(t / 10) : (t / 10).toFixed(1));
+
 /** Siguiente revisión: 2, 4, 8… hasta cada 15 minutos. */
 function backoff(attempts: number) {
   return Math.min(15, 2 ** Math.min(attempts + 1, 4)) * 60_000;
@@ -192,6 +271,12 @@ export async function resolvePosClaims(restaurantId: string, opts: { now?: Date;
       points: restaurants.loyaltySpendPoints,
       earnsPerDay: restaurants.loyaltyEarnsPerDay,
       programOn: organizations.loyaltyEnabled,
+      basis: restaurants.loyaltyPosBasis,
+      personPoints: restaurants.loyaltyPersonPoints,
+      personProduct: restaurants.loyaltyPersonProduct,
+      personShare: restaurants.loyaltyPersonShare,
+      nightFromHour: restaurants.loyaltyNightFromHour,
+      nightPercent: restaurants.loyaltyNightEarnPercent,
     })
     .from(restaurants)
     .innerJoin(organizations, eq(organizations.id, restaurants.organizationId))
@@ -274,7 +359,20 @@ async function retryLater(claims: { id: string; attempts: number }[], now: Date)
   }
 }
 
-type Restaurant = { id: string; organizationId: string; pesos: number; points: number; earnsPerDay: number; programOn: boolean };
+type Restaurant = {
+  id: string;
+  organizationId: string;
+  pesos: number;
+  points: number;
+  earnsPerDay: number;
+  programOn: boolean;
+  basis: PosBasis;
+  personPoints: number;
+  personProduct: string | null;
+  personShare: "HOST" | "EACH";
+  nightFromHour: number | null;
+  nightPercent: number;
+};
 
 async function resolveOne(r: Restaurant, claim: typeof loyaltyPosClaims.$inferSelect, data: PosTableData, now: Date) {
   const { group } = matchVisit(data, claim.tableRef, claim.submittedAt, now);
@@ -320,6 +418,106 @@ async function resolveOne(r: Restaurant, claim: typeof loyaltyPosClaims.$inferSe
       await finish("LIMIT", `Este celular ya ganó puntos por la ${folios}`);
       return true;
     }
+
+    // Por persona. HOST (lo normal): todos los puntos de la mesa son para el primer celular que se
+    // registró. EACH: cada celular gana lo de una persona, hasta tantos celulares como personas.
+    if (r.basis === "PERSONS") {
+      const full = personsForVisit(group, {
+        personPoints: r.personPoints,
+        product: r.personProduct,
+        nightFromHour: r.nightFromHour,
+        nightPercent: r.nightPercent,
+      });
+      if (r.personShare === "HOST" && awarded.length >= 1) {
+        await finish("LIMIT", `Los puntos de la ${folios} ya se los llevó otro celular de la mesa`);
+        return true;
+      }
+      if (r.personShare === "EACH" && awarded.length >= full.persons) {
+        await finish("LIMIT", `La ${folios} ya repartió los puntos de sus ${full.persons} personas`);
+        return true;
+      }
+      const count =
+        r.personShare === "EACH" && full.persons > 0 ? { ...full, tenths: Math.floor(full.tenths / full.persons) } : full;
+      const what = `${count.persons} ${count.persons === 1 ? "persona" : "personas"}${
+        count.free ? ` (+${count.free} sin costo, no cuentan)` : ""
+      }${count.night ? ", de noche" : ""}`;
+      if (count.tenths <= 0) {
+        await finish("NO_MATCH", `${folios}: ${what}, no da puntos`);
+        return true;
+      }
+      const phone = fresh.phone;
+      await tx.insert(loyaltyPointFractions).values({ organizationId: r.organizationId, phone, tenths: 0 }).onConflictDoNothing();
+      const [frac] = await tx
+        .select({ tenths: loyaltyPointFractions.tenths })
+        .from(loyaltyPointFractions)
+        .where(and(eq(loyaltyPointFractions.organizationId, r.organizationId), eq(loyaltyPointFractions.phone, phone)))
+        .for("update");
+      const total = (frac?.tenths ?? 0) + count.tenths;
+      const points = Math.floor(total / 10);
+      const keep = (carry: number) =>
+        tx
+          .update(loyaltyPointFractions)
+          .set({ tenths: carry, updatedAt: now })
+          .where(and(eq(loyaltyPointFractions.organizationId, r.organizationId), eq(loyaltyPointFractions.phone, phone)));
+      if (points > 0) {
+        const result = await earnForResponse(tx, {
+          organizationId: r.organizationId,
+          restaurantId: r.id,
+          responseId: fresh.responseId,
+          phone,
+          points,
+          earnsPerDay: r.earnsPerDay,
+          at: fresh.submittedAt,
+          spendCents: group.totalCents,
+        });
+        if (result.status !== "earned") {
+          await finish("LIMIT", "Ya había ganado puntos las veces permitidas ese día en la sucursal");
+          return true;
+        }
+      }
+      await keep(total % 10);
+      const saved = total % 10 ? `; guardó ${tenthsLabel(total % 10)} de punto para la siguiente` : "";
+      await finish("AWARDED", `${folios}: ${what} = ${tenthsLabel(count.tenths)} puntos${saved}`, { points });
+      await tx
+        .insert(loyaltyReceipts)
+        .values({
+          restaurantId: r.id,
+          responseId: fresh.responseId,
+          source: "POS",
+          tableRef: fresh.tableRef,
+          amountCents: Math.max(1, group.totalCents),
+          points,
+          posRef: group.folios.join(", "),
+          posDetail: {
+            basis: "PERSONS",
+            totalCents: group.totalCents,
+            persons: count.persons,
+            free: count.free,
+            source: count.source,
+            night: count.night,
+            tenths: count.tenths,
+            checks: group.checks.map((c) => ({
+              folio: c.folio,
+              mesa: c.mesa,
+              total: c.total,
+              comensales: c.comensales,
+              pagos: c.pagos,
+              cerradoAt: c.cerradoAt,
+            })),
+          },
+        })
+        .onConflictDoNothing();
+      logger.info("loyalty.pos_awarded", {
+        restaurantId: r.id,
+        basis: "PERSONS",
+        points,
+        persons: count.persons,
+        free: count.free,
+        night: count.night,
+      });
+      return true;
+    }
+
     if (awarded.length >= group.parts) {
       await finish("LIMIT", `La ${folios} ya repartió sus ${group.parts} partes`);
       return true;

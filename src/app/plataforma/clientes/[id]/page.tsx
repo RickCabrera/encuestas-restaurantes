@@ -28,7 +28,7 @@ import {
 } from "@/lib/queries/platform";
 import { LinkModal } from "../../link-modal";
 import { PcModePicker } from "./pc-mode";
-import { type AgentInfo, EarnModeForm, PosConnectionForm } from "./points-config";
+import { type AgentInfo, EarnModeForm, PointsRulesForm, PosConnectionForm } from "./points-config";
 import { EARN_MODE_LABEL, rateLabel } from "@/lib/loyalty-rate";
 
 function minutesAgo(d: Date, now: number) {
@@ -147,8 +147,25 @@ export default async function ClientPage({ params }: { params: Promise<{ id: str
                         rateLabel:
                           b.mode === "FIXED"
                             ? `${EARN_MODE_LABEL.FIXED}: ${b.points} por encuesta`
-                            : rateLabel({ pesos: b.ratePesos, points: b.ratePoints }),
+                            : b.mode === "POS" && b.posBasis === "PERSONS"
+                              ? `Por persona: ${b.personPoints} ${b.personPoints === 1 ? "punto" : "puntos"}${b.personProduct ? ` por cada ${b.personProduct}` : ""}`
+                              : rateLabel({ pesos: b.ratePesos, points: b.ratePoints }),
                       }}
+                    />
+                    <PointsRulesForm
+                      branch={{
+                        id: b.id,
+                        posBasis: b.posBasis,
+                        personPoints: b.personPoints,
+                        personProduct: b.personProduct,
+                        personShare: b.personShare,
+                        nightFromHour: b.nightFromHour,
+                        nightEarnPercent: b.nightEarnPercent,
+                        nightRedeemPercent: b.nightRedeemPercent,
+                        rules: b.rules,
+                      }}
+                      slug={b.slug}
+                      mode={b.mode}
                     />
                   </div>
                   <PosConnectionForm

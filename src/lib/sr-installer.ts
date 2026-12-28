@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isLocalMode } from "./app-mode";
@@ -19,6 +20,16 @@ export function connectorScript(baseUrl: string) {
   cache ??= readFileSync(join(process.cwd(), "scripts", "sr", "cuentanos-sr.ps1"), "utf8");
   // Con BOM: Windows PowerShell 5.1 lee un .ps1 sin BOM como ANSI y rompe los acentos.
   return "\uFEFF" + cache.replace(/^\uFEFF/, "").replaceAll("__CUENTANOS_URL__", baseUrl);
+}
+
+/**
+ * Versión vigente del conector y la huella (SHA-256) del archivo tal como se sirve en
+ * /sr/cuentanos-sr.ps1 a ese servidor: el conector se actualiza solo cuando su versión es menor.
+ */
+export function connectorRelease(baseUrl: string) {
+  const text = connectorScript(baseUrl);
+  const version = /\$VERSION = '([^']+)'/.exec(text)?.[1] ?? null;
+  return { version, sha256: createHash("sha256").update(Buffer.from(text, "utf8")).digest("hex") };
 }
 
 /**

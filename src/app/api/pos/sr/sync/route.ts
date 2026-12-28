@@ -3,6 +3,7 @@ import { logger } from "@/lib/logger";
 import { maybeResolvePosClaims } from "@/lib/loyalty-pos";
 import { ingestAgentSync, restaurantForAgentToken, syncSchema } from "@/lib/pos-agent";
 import { rateLimit } from "@/lib/rate-limit";
+import { connectorRelease, publicBaseUrl } from "@/lib/sr-installer";
 
 /**
  * El conector de SoftRestaurant manda las cuentas cobradas de las últimas horas y las mesas
@@ -37,5 +38,10 @@ export async function POST(req: Request) {
   const saved = await ingestAgentSync(r.id, parsed.data);
   // Con cuentas nuevas, los pendientes de esa sucursal se pueden acreditar ya.
   after(() => maybeResolvePosClaims(r.id));
-  return NextResponse.json({ ok: true, restaurant: r.name, ...saved }, { headers: { "Cache-Control": "no-store" } });
+  // El conector 1.1+ se actualiza solo si aquí hay una versión más nueva (y comprueba la huella).
+  const release = connectorRelease(publicBaseUrl(req));
+  return NextResponse.json(
+    { ok: true, restaurant: r.name, ...saved, agentVersion: release.version, agentSha256: release.sha256 },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

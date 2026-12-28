@@ -80,6 +80,8 @@ type BranchPoints = {
   loyaltySpendPesos: number;
   loyaltySpendPoints: number;
   loyaltySplitBills: boolean;
+  /** Con SoftRestaurant: puntos por persona (no por consumo), lo configura el equipo de Cuéntanos. */
+  personsLabel: string | null;
   posConnected: boolean;
   active: boolean;
 };
@@ -118,7 +120,7 @@ function BranchPointsRow({ b, max, maxPerDay }: { b: BranchPoints; max: number; 
       </div>
       <div>
         <p className="text-[15px] font-medium text-ink">Cómo gana puntos el comensal</p>
-        <p className="text-[16px] text-ink">{EARN_MODE_LABEL[mode]}</p>
+        <p className="text-[16px] text-ink">{b.personsLabel ?? EARN_MODE_LABEL[mode]}</p>
         <p className="text-[13px] text-ink-soft">
           Lo configura el equipo de Cuéntanos. Si quieres cambiarlo, pídeselo a tu asesor.
           {mode === "POS" && !b.posConnected ? " Falta conectar SoftRestaurant en esta sucursal." : ""}
@@ -138,6 +140,8 @@ function BranchPointsRow({ b, max, maxPerDay }: { b: BranchPoints; max: number; 
               className="input w-32 tabular-nums"
             />
           </Field>
+        ) : b.personsLabel ? (
+          <input type="hidden" name={`points:${b.id}`} value={b.loyaltyPoints} />
         ) : (
           <>
             <input type="hidden" name={`points:${b.id}`} value={b.loyaltyPoints} />
@@ -176,7 +180,7 @@ function BranchPointsRow({ b, max, maxPerDay }: { b: BranchPoints; max: number; 
             </div>
           </>
         )}
-        {mode === "FIXED" ? (
+        {mode === "FIXED" || b.personsLabel ? (
           <>
             <input type="hidden" name={`ratePesos:${b.id}`} value={b.loyaltySpendPesos} />
             <input type="hidden" name={`ratePoints:${b.id}`} value={b.loyaltySpendPoints} />
@@ -216,6 +220,11 @@ function BranchPointsRow({ b, max, maxPerDay }: { b: BranchPoints; max: number; 
           el ticket y confirma que el monto coincide; los que no coinciden quedan en Puntos → Tickets por revisar. Desde el QR de
           la mesa no se ganan puntos en este modo. Si permites dividir la cuenta, la tablet pregunta «¿Se paga de una vez?»: si
           no, cada comensal escribe cuánto pagó antes de su encuesta y eso se resta del total hasta que la cuenta cuadra.
+        </p>
+      ) : b.personsLabel ? (
+        <p className="text-[14px] text-ink-soft">
+          El comensal deja su celular en la encuesta y, cuando SoftRestaurant cobra la cuenta de la mesa, gana los puntos de las
+          personas de su mesa. Las reglas completas salen en «Reglas del juego», en la pantalla del celular.
         </p>
       ) : mode === "POS" ? (
         <p className="text-[14px] text-ink-soft">

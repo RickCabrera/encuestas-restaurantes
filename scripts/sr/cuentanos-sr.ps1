@@ -34,7 +34,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$VERSION = '1.0.0'
+$VERSION = '1.1.0'
 $URL_POR_DEFECTO = '__CUENTANOS_URL__'
 $CARPETA = Join-Path $env:ProgramData 'CuentanosSR'
 $ARCHIVO_CONFIG = Join-Path $CARPETA 'config.json'
@@ -49,6 +49,7 @@ $HORAS_VENTANA = 36
 # Si se corre con "irm ... | iex" no hay archivo: se guarda el texto del script para poder
 # relanzarlo como administrador y copiarlo a su carpeta.
 $script:TextoScript = $null
+$script:ErrorPartidas = $null
 if ($MyInvocation.MyCommand.Path) {
     $script:TextoScript = [IO.File]::ReadAllText($MyInvocation.MyCommand.Path)
 }
@@ -443,6 +444,42 @@ WHERE c.fecha >= @desde
         [void]$porFolio[$k].Add(@{ forma = (Texto $p['forma']); monto = (Dinero $p['importe']) })
     }
 
+    # Productos de cada cuenta (para contar personas por producto, p. ej. buffets, y ver cortesías).
+    # Si la versión de SoftRestaurant no tiene estas tablas, se manda la cuenta sin productos.
+    $partidasPorFolio = @{}
+    try {
+        $cd = Columnas $cs 'cheqdet'
+        $ctd = Columnas $cs 'tempcheqdet'
+        if ($cd.Count -gt 0 -and $ctd.Count -gt 0) {
+            $selPT = "SELECT 'T' AS origen, d.foliodet AS folio, d.idproducto, p.descripcion, d.cantidad, d.precio, " + (Col $ctd 'd' 'descuento' 'numeric(6,2)') + ' AS descuento, ' +
+                (Col $ctd 'd' 'modificador' 'bit') + ' AS modificador FROM dbo.tempcheqdet AS d WITH (NOLOCK) INNER JOIN dbo.tempcheques AS t WITH (NOLOCK) ON t.folio = d.foliodet ' +
+                'LEFT JOIN dbo.productos AS p WITH (NOLOCK) ON p.idproducto = RTRIM(d.idproducto) WHERE ISNULL(t.pagado, 0) = 1 OR ISNULL(' + (Col $ct 't' 'cancelado' 'bit') + ', 0) = 1'
+            $selPC = "SELECT 'C', d.foliodet, d.idproducto, p.descripcion, d.cantidad, d.precio, " + (Col $cd 'd' 'descuento' 'numeric(6,2)') + ', ' + (Col $cd 'd' 'modificador' 'bit') +
+                ' FROM dbo.cheqdet AS d WITH (NOLOCK) INNER JOIN dbo.cheques AS c WITH (NOLOCK) ON c.folio = d.foliodet LEFT JOIN dbo.productos AS p WITH (NOLOCK) ON p.idproducto = RTRIM(d.idproducto) ' +
+                'WHERE c.fecha >= @desde OR ' + (Col $cc 'c' 'cierre' 'datetime') + ' >= @desde'
+            $partidas = Sql-Consulta $cs ($selPT + ' UNION ALL ' + $selPC) @{ '@desde' = $desde } 20
+            foreach ($d in $partidas.Rows) {
+                $mod = $d['modificador']
+                if ($mod -isnot [DBNull] -and $null -ne $mod -and [bool]$mod) { continue }
+                $k = [string]$d['origen'] + [string]$d['folio']
+                if (-not $partidasPorFolio.ContainsKey($k)) { $partidasPorFolio[$k] = New-Object Collections.ArrayList }
+                if ($partidasPorFolio[$k].Count -ge 200) { continue }
+                $cant = $(if ($d['cantidad'] -is [DBNull]) { [decimal]0 } else { [decimal]$d['cantidad'] })
+                $precio = $(if ($d['precio'] -is [DBNull]) { [decimal]0 } else { [decimal]$d['precio'] })
+                $desc = $(if ($d['descuento'] -is [DBNull] -or $null -eq $d['descuento']) { [decimal]0 } else { [decimal]$d['descuento'] })
+                $nombre = Texto $d['descripcion']
+                if (-not $nombre) { $nombre = Texto $d['idproducto'] }
+                [void]$partidasPorFolio[$k].Add(@{
+                        clave    = (Texto $d['idproducto'])
+                        nombre   = $nombre
+                        cantidad = [decimal]::Round($cant, 3)
+                        importe  = [decimal]::Round($cant * $precio * (1 - $desc / 100), 2)
+                    })
+            }
+        }
+    }
+    catch { $script:ErrorPartidas = $_.Exception.Message }
+
     $lista = New-Object Collections.ArrayList
     $llaves = @{}
     foreach ($c in $cuentas.Rows) {
@@ -474,6 +511,7 @@ WHERE c.fecha >= @desde
             propina    = (Dinero $c['propina'])
             cancelado  = ($cancel -isnot [DBNull] -and $null -ne $cancel -and [bool]$cancel)
             pagos      = $pagosCuenta
+            partidas   = $(if ($partidasPorFolio.ContainsKey($origen + $folioInterno)) { $partidasPorFolio[$origen + $folioInterno] } else { @() })
         }
         if (-not $item.cerradoAt) { $item.cerradoAt = $item.abiertoAt }
         if ($llaves.ContainsKey($llave)) { $lista[$llaves[$llave]] = $item } else { $llaves[$llave] = $lista.Add($item) }
@@ -550,6 +588,7 @@ function Enviar($Config, [switch] $SoloMostrar) {
                 database  = $Config.Base
                 host      = $env:COMPUTERNAME
                 auth      = $Config.Modo
+                error     = $script:ErrorPartidas
             }
             capturedAt = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
             checks     = $datos.Cuentas
@@ -562,7 +601,35 @@ function Enviar($Config, [switch] $SoloMostrar) {
         if (-not $err) { $err = "Cuéntanos respondió $($r.Codigo)" }
         throw $err
     }
-    return New-Object PSObject -Property @{ Cuentas = $datos.Cuentas.Count; Abiertas = $datos.Abiertas.Count; Sucursal = (Json-Campo $r.Texto 'restaurant') }
+    return New-Object PSObject -Property @{ Cuentas = $datos.Cuentas.Count; Abiertas = $datos.Abiertas.Count; Sucursal = (Json-Campo $r.Texto 'restaurant'); Respuesta = $r.Texto }
+}
+
+# El conector se actualiza solo: Cuéntanos contesta cada envío con la versión vigente y la huella
+# (SHA-256) del script; si es más nueva, se baja, se comprueba la huella y reemplaza a este archivo.
+# La tarea programada usa el archivo nuevo desde el siguiente minuto.
+function Actualizar-Si-Hay($Config, [string] $Respuesta) {
+    $nueva = Json-Campo $Respuesta 'agentVersion'
+    $huella = Json-Campo $Respuesta 'agentSha256'
+    if (-not $nueva -or -not $huella) { return }
+    try { if ([version]$nueva -le [version]$VERSION) { return } } catch { return }
+    $req = [Net.HttpWebRequest]::Create($Config.Url.TrimEnd('/') + '/sr/cuentanos-sr.ps1')
+    $req.UserAgent = "CuentanosSR/$VERSION"
+    $req.Timeout = 30000
+    $res = $req.GetResponse()
+    $ms = New-Object IO.MemoryStream
+    $st = $res.GetResponseStream()
+    $buf = New-Object byte[] 65536
+    while (($n = $st.Read($buf, 0, $buf.Length)) -gt 0) { $ms.Write($buf, 0, $n) }
+    $st.Close(); $res.Close()
+    $bytes = $ms.ToArray()
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $hex = (($sha.ComputeHash($bytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+    if ($hex -ne $huella.ToLower()) { throw "La actualización $nueva no coincide con su huella; se queda la $VERSION." }
+    $tmp = $ARCHIVO_SCRIPT + '.nuevo'
+    [IO.File]::WriteAllBytes($tmp, $bytes)
+    Copy-Item $tmp $ARCHIVO_SCRIPT -Force
+    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    Log ("Actualizado de $VERSION a $nueva")
 }
 
 function Sincronizar-Una {
@@ -575,6 +642,7 @@ function Sincronizar-Una {
         if (-not $c) { Log 'Sin configuración: vuelve a instalar.'; return }
         $r = Enviar $c
         Log ("OK: " + $r.Cuentas + ' cuentas, ' + $r.Abiertas + ' mesas abiertas')
+        try { Actualizar-Si-Hay $c $r.Respuesta } catch { Log ('No se pudo actualizar: ' + $_.Exception.Message) }
     }
     catch { Log ('ERROR: ' + $_.Exception.Message) }
     finally { $mutex.ReleaseMutex() }

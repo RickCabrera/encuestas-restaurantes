@@ -10,6 +10,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -158,6 +159,25 @@ export const restaurants = pgTable(
     loyaltySpendPoints: integer("loyalty_spend_points").notNull().default(10),
     /** Modo mesero: la tablet deja pagar la cuenta en partes (cada comensal registra lo que pagó). */
     loyaltySplitBills: boolean("loyalty_split_bills").notNull().default(false),
+    /** Modo POS: los puntos salen del consumo (SPEND, la tasa de arriba) o de las personas de la mesa (PERSONS). */
+    loyaltyPosBasis: text("loyalty_pos_basis").$type<PosBasis>().notNull().default("SPEND"),
+    /** Por persona: puntos que da cada persona de la mesa. */
+    loyaltyPersonPoints: integer("loyalty_person_points").notNull().default(1),
+    /**
+     * Por persona: texto del nombre del producto que cuenta una persona (p. ej. BUFFET). Cada uno
+     * cobrado es una persona; uno en $0 (cortesía, cumpleañero) no cuenta. Vacío: los comensales.
+     */
+    loyaltyPersonProduct: text("loyalty_person_product"),
+    /** Por persona: HOST = todos los puntos de la mesa al primer celular; EACH = cada celular gana lo de una persona. */
+    loyaltyPersonShare: text("loyalty_person_share").$type<"HOST" | "EACH">().notNull().default("HOST"),
+    /** Desde esta hora (local de la sucursal) rige el horario de noche. Vacío: no hay. */
+    loyaltyNightFromHour: smallint("loyalty_night_from_hour"),
+    /** De noche, cada persona da este % de sus puntos (50 = medio punto). */
+    loyaltyNightEarnPercent: smallint("loyalty_night_earn_percent").notNull().default(100),
+    /** De noche, al canjear, cada punto vale este % (50 = los premios cuestan el doble). */
+    loyaltyNightRedeemPercent: smallint("loyalty_night_redeem_percent").notNull().default(100),
+    /** Reglas propias de la sucursal para "Reglas del juego" (una por renglón). */
+    loyaltyRules: text("loyalty_rules"),
     /** Modo POS: API de Yo Controlo y llave de solo lectura de la sucursal. */
     posApiUrl: text("pos_api_url"),
     posApiKey: text("pos_api_key"),
@@ -181,6 +201,13 @@ export const restaurants = pgTable(
   (t) => [
     index("restaurants_organization_idx").on(t.organizationId),
     check("restaurants_spend_rate_positive", sql`${t.loyaltySpendPesos} > 0 and ${t.loyaltySpendPoints} > 0`),
+    check("restaurants_pos_basis_check", sql`${t.loyaltyPosBasis} in ('SPEND', 'PERSONS')`),
+    check("restaurants_person_share_check", sql`${t.loyaltyPersonShare} in ('HOST', 'EACH')`),
+    check("restaurants_person_points_check", sql`${t.loyaltyPersonPoints} between 1 and 1000`),
+    check(
+      "restaurants_night_check",
+      sql`(${t.loyaltyNightFromHour} is null or ${t.loyaltyNightFromHour} between 0 and 23) and ${t.loyaltyNightEarnPercent} between 1 and 100 and ${t.loyaltyNightRedeemPercent} between 1 and 100`,
+    ),
     uniqueIndex("restaurants_pos_agent_token_hash_key")
       .on(t.posAgentTokenHash)
       .where(sql`${t.posAgentTokenHash} is not null`),
@@ -496,11 +523,34 @@ export const posChecks = pgTable(
     tipCents: integer("tip_cents").notNull().default(0),
     cancelled: boolean("cancelled").notNull().default(false),
     payments: jsonb("payments").$type<{ forma: string; monto: string }[]>().notNull().default([]),
+    /** Productos de la cuenta (conector 1.1+): para contar personas (buffets) y cortesías. */
+    lines: jsonb("lines").$type<PosLine[]>(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.restaurantId, t.checkKey] }),
     index("pos_checks_restaurant_closed_idx").on(t.restaurantId, t.closedAt),
+  ],
+);
+
+/**
+ * Fracción de punto guardada por celular (p. ej. medio punto de noche): cuando junta uno entero se
+ * suma como punto. Solo en esta base (los puntos POS se acreditan en la nube).
+ */
+export const loyaltyPointFractions = pgTable(
+  "loyalty_point_fractions",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    phone: text("phone").notNull(),
+    /** Décimas de punto que faltan para el siguiente punto (0-9). */
+    tenths: integer("tenths").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: "loyalty_point_fractions_pk", columns: [t.organizationId, t.phone] }),
+    check("loyalty_point_fractions_tenths_check", sql`${t.tenths} between 0 and 9`),
   ],
 );
 
@@ -901,6 +951,9 @@ export type LoyaltyReward = typeof loyaltyRewards.$inferSelect;
 export type LoyaltyTransaction = typeof loyaltyTransactions.$inferSelect;
 export type LoyaltyKind = (typeof loyaltyKind.enumValues)[number];
 export type LoyaltyOtp = typeof loyaltyOtps.$inferSelect;
+export type PosBasis = "SPEND" | "PERSONS";
+/** Un producto de una cuenta de SoftRestaurant: clave, nombre, cantidad e importe cobrado (centavos). */
+export type PosLine = { clave: string | null; nombre: string; cantidad: number; importeCents: number };
 export type LoyaltyEarnMode = (typeof loyaltyEarnMode.enumValues)[number];
 export type LoyaltyReceipt = typeof loyaltyReceipts.$inferSelect;
 export type DemoRequest = typeof demoRequests.$inferSelect;

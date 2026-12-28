@@ -10,6 +10,7 @@ import { isUuid } from "@/lib/ids";
 import { logger } from "@/lib/logger";
 import { PosError, testPosConnection } from "@/lib/loyalty-pos";
 import type { EarnMode } from "@/lib/loyalty-rate";
+import { z } from "zod";
 import { createAgentPairCode } from "@/lib/pos-agent";
 
 /**
@@ -127,4 +128,62 @@ export async function disconnectSrAgentAction(restaurantId: string) {
     .where(eq(restaurants.id, restaurantId));
   logger.info("pos_agent.disconnected", { by: found.me.id, restaurantId });
   refresh(found.r.organizationId);
+}
+
+const rulesSchema = z.object({
+  basis: z.enum(["SPEND", "PERSONS"]),
+  personPoints: z.coerce.number().int().min(1, "Al menos 1 punto por persona").max(1000),
+  personProduct: z
+    .string()
+    .trim()
+    .max(60, "Máximo 60 letras")
+    .transform((v) => v || null),
+  personShare: z.enum(["HOST", "EACH"]),
+  nightFromHour: z
+    .string()
+    .trim()
+    .transform((v, ctx) => {
+      if (v === "") return null;
+      const h = Number(v);
+      if (!Number.isInteger(h) || h < 0 || h > 23) {
+        ctx.addIssue({ code: "custom", message: "La hora va de 0 a 23" });
+        return z.NEVER;
+      }
+      return h;
+    }),
+  nightEarnPercent: z.coerce.number().int().min(1).max(100),
+  nightRedeemPercent: z.coerce.number().int().min(1).max(100),
+  rules: z
+    .string()
+    .max(2000, "Máximo 2000 letras")
+    .transform((v) => v.trim() || null),
+});
+
+/**
+ * Reglas de puntos de una sucursal que solo configura el equipo de Cuéntanos: por persona (qué
+ * producto cuenta una persona y a quién van los puntos), horario de noche y reglas propias para
+ * "Reglas del juego".
+ */
+export async function savePointsRulesAction(restaurantId: string, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const found = await platformBranch(restaurantId);
+  if (!found) return { error: "Sucursal no encontrada." };
+  const parsed = rulesSchema.safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Revisa los datos." };
+  const v = parsed.data;
+  await db
+    .update(restaurants)
+    .set({
+      loyaltyPosBasis: v.basis,
+      loyaltyPersonPoints: v.personPoints,
+      loyaltyPersonProduct: v.personProduct,
+      loyaltyPersonShare: v.personShare,
+      loyaltyNightFromHour: v.nightFromHour,
+      loyaltyNightEarnPercent: v.nightEarnPercent,
+      loyaltyNightRedeemPercent: v.nightRedeemPercent,
+      loyaltyRules: v.rules,
+    })
+    .where(eq(restaurants.id, restaurantId));
+  logger.info("platform.loyalty_rules", { by: found.me.id, restaurantId, basis: v.basis });
+  refresh(found.r.organizationId);
+  return { ok: true, message: "Guardado." };
 }

@@ -2,7 +2,8 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import type { RunnerSurvey } from "@/components/survey/types";
 import { db } from "@/db";
-import { restaurants, surveys } from "@/db/schema";
+import { loyaltyRewards, restaurants, surveys } from "@/db/schema";
+import { buildLoyaltyRules, type LoyaltyRules } from "@/lib/loyalty-rules";
 
 export async function getRestaurantBySlug(slug: string) {
   const r = await db.query.restaurants.findFirst({
@@ -33,6 +34,9 @@ export async function getActiveRunnerSurvey(
           loyaltySpendPesos: true,
           loyaltySpendPoints: true,
           loyaltySplitBills: true,
+          loyaltyPosBasis: true,
+          loyaltyPersonPoints: true,
+          loyaltyPersonProduct: true,
         },
         with: { organization: { columns: { loyaltyEnabled: true, loyaltyExpiryMonths: true } } },
       },
@@ -56,8 +60,47 @@ export async function getActiveRunnerSurvey(
     loyaltyMode: mode,
     loyaltySpend: { pesos: s.restaurant.loyaltySpendPesos, points: s.restaurant.loyaltySpendPoints },
     loyaltySplitBills: mode === "WAITER" && s.restaurant.loyaltySplitBills,
+    loyaltyPersons:
+      mode === "POS" && s.restaurant.loyaltyPosBasis === "PERSONS"
+        ? { points: s.restaurant.loyaltyPersonPoints, product: s.restaurant.loyaltyPersonProduct }
+        : null,
+    loyaltyRules: on ? ((await getLoyaltyRules(restaurantId))?.rules ?? null) : null,
     loyaltyEarnsPerDay: s.restaurant.loyaltyEarnsPerDay,
     loyaltyExpiryMonths: s.restaurant.organization.loyaltyExpiryMonths,
     questions: s.questions.map((q) => ({ id: q.id, type: q.type, text: q.text, required: q.required, options: q.options })),
+  };
+}
+
+/** "Reglas del juego" del programa de puntos de una sucursal, armadas con su configuración y premios. */
+export async function getLoyaltyRules(restaurantId: string): Promise<(LoyaltyRules & { slug: string }) | null> {
+  const r = await db.query.restaurants.findFirst({
+    where: eq(restaurants.id, restaurantId),
+    with: { organization: { columns: { id: true, loyaltyEnabled: true, loyaltyExpiryMonths: true } } },
+  });
+  if (!r || !r.organization.loyaltyEnabled) return null;
+  const rewards = await db.query.loyaltyRewards.findMany({
+    where: and(eq(loyaltyRewards.organizationId, r.organization.id), eq(loyaltyRewards.active, true)),
+    orderBy: (x, { asc }) => [asc(x.pointsCost), asc(x.name)],
+    columns: { name: true, pointsCost: true },
+  });
+  return {
+    slug: r.slug,
+    ...buildLoyaltyRules({
+      restaurantName: r.name,
+      mode: r.loyaltyEarnMode,
+      fixedPoints: r.loyaltyPoints,
+      spend: { pesos: r.loyaltySpendPesos, points: r.loyaltySpendPoints },
+      basis: r.loyaltyPosBasis,
+      personPoints: r.loyaltyPersonPoints,
+      personProduct: r.loyaltyPersonProduct,
+      nightFromHour: r.loyaltyNightFromHour,
+      nightEarnPercent: r.loyaltyNightEarnPercent,
+      nightRedeemPercent: r.loyaltyNightRedeemPercent,
+      earnsPerDay: r.loyaltyEarnsPerDay,
+      expiryMonths: r.organization.loyaltyExpiryMonths,
+      splitBills: r.loyaltySplitBills,
+      rewards,
+      extra: r.loyaltyRules,
+    }),
   };
 }

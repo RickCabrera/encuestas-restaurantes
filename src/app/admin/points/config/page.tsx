@@ -23,6 +23,9 @@ export default async function PointsConfigPage() {
       loyaltySpendPesos: restaurants.loyaltySpendPesos,
       loyaltySpendPoints: restaurants.loyaltySpendPoints,
       loyaltySplitBills: restaurants.loyaltySplitBills,
+      posBasis: restaurants.loyaltyPosBasis,
+      personPoints: restaurants.loyaltyPersonPoints,
+      personProduct: restaurants.loyaltyPersonProduct,
       posConnected: sql<boolean>`(${restaurants.posApiKey} is not null or ${restaurants.posAgentTokenHash} is not null)`,
       active: restaurants.active,
     })
@@ -75,7 +78,17 @@ export default async function PointsConfigPage() {
         {branches.length === 0 ? (
           <EmptyState title="Aún no hay restaurantes" />
         ) : (
-          <SurveyPointsForm branches={branches} max={MAX_POINTS_PER_SURVEY} maxPerDay={MAX_EARNS_PER_DAY} />
+          <SurveyPointsForm
+            branches={branches.map(({ posBasis, personPoints, personProduct, ...b }) => ({
+              ...b,
+              personsLabel:
+                b.loyaltyEarnMode === "POS" && posBasis === "PERSONS"
+                  ? `Por persona desde SoftRestaurant: ${personPoints} ${personPoints === 1 ? "punto" : "puntos"} por cada ${personProduct ? personProduct.toLowerCase() : "persona"}`
+                  : null,
+            }))}
+            max={MAX_POINTS_PER_SURVEY}
+            maxPerDay={MAX_EARNS_PER_DAY}
+          />
         )}
       </Section>
 

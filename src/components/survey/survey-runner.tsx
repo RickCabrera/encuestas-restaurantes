@@ -98,6 +98,8 @@ export function SurveyRunner({
   const earnsPerDay = survey.loyaltyEarnsPerDay ?? 1;
   const posMode = survey.loyaltyMode === "POS";
   const spendRate = survey.loyaltySpend;
+  const persons = posMode ? (survey.loyaltyPersons ?? null) : null;
+  const [showRules, setShowRules] = useState(false);
   const askPhone = points > 0 || posMode;
   const startedAt = useRef<string>(new Date().toISOString());
   const responseId = useRef<string>(uuid());
@@ -474,13 +476,21 @@ export function SurveyRunner({
                 tabIndex={-1}
                 className="font-display text-[clamp(28px,4.4cqi,48px)] font-semibold leading-[1.1] outline-none"
               >
-                {posMode
-                  ? "¿Quieres ganar puntos por tu consumo?"
-                  : `¿Quieres ganar ${points.toLocaleString("es-MX")} ${points === 1 ? "punto" : "puntos"}?`}
+                {persons
+                  ? "¿Quieres ganar puntos por las personas de tu mesa?"
+                  : posMode
+                    ? "¿Quieres ganar puntos por tu consumo?"
+                    : `¿Quieres ganar ${points.toLocaleString("es-MX")} ${points === 1 ? "punto" : "puntos"}?`}
               </h2>
               <p className="mx-auto mt-4 max-w-md text-lg text-ink-soft">
                 Escribe tu celular para acumular puntos en {restaurant.name} y canjearlos por premios.
-                {posMode && spendRate ? (
+                {persons ? (
+                  <span className="mt-2 block">
+                    {persons.points === 1 ? "1 punto" : `${persons.points} puntos`} por cada persona
+                    {persons.product ? ` (cada ${persons.product.toLowerCase()})` : ""}. Se suman cuando se cobre la cuenta de tu
+                    mesa.
+                  </span>
+                ) : posMode && spendRate ? (
                   <span className="mt-2 block">{rateLabel(spendRate)}. Se suman cuando se cobre la cuenta de tu mesa.</span>
                 ) : null}
               </p>
@@ -521,6 +531,18 @@ export function SurveyRunner({
                       : "Confirmarás tu número con WhatsApp."}{" "}
                   {earnsPerDay <= 1 ? "Máximo una vez al día por sucursal." : `Máximo ${earnsPerDay} veces al día por sucursal.`}
                   <span className="mt-1 block">{pointsNotice(survey.loyaltyExpiryMonths)}</span>
+                  {survey.loyaltyRules?.length ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onActivity?.();
+                        setShowRules(true);
+                      }}
+                      className="mt-2 inline-flex min-h-11 items-center rounded-full border border-line px-4 text-[15px] font-medium text-ink"
+                    >
+                      Reglas del juego y aviso de privacidad
+                    </button>
+                  ) : null}
                 </p>
               )}
             </div>
@@ -548,6 +570,47 @@ export function SurveyRunner({
               </button>
             </div>
           </form>
+        ) : null}
+
+        {showRules && survey.loyaltyRules?.length ? (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rules-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            onClick={() => setShowRules(false)}
+          >
+            <div
+              className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-3xl bg-surface p-6 text-left shadow-xl"
+              onClick={(e) => {
+                e.stopPropagation();
+                onActivity?.();
+              }}
+            >
+              <h3 id="rules-title" className="font-display text-2xl font-semibold">
+                Reglas del juego
+              </h3>
+              <ul className="mt-4 list-disc space-y-2 pl-5 text-[16px] leading-snug text-ink">
+                {survey.loyaltyRules.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+              <h4 className="mt-6 font-display text-lg font-semibold">Aviso de privacidad</h4>
+              <p className="mt-2 text-[15px] leading-snug text-ink-soft">
+                Solo guardamos tu celular y tus puntos (fecha, sucursal y la cuenta o encuesta que los generó) para llevar tu
+                saldo, confirmar por WhatsApp que el número es tuyo y entregarte tus premios. No te mandamos publicidad ni lo
+                compartimos con nadie. Dejarlo es opcional. Para consultar, corregir o borrar tus datos, pídelo en el restaurante.
+                Aviso completo: cuentanos.com.mx/privacidad
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowRules(false)}
+                className="mt-6 inline-flex h-12 w-full items-center justify-center rounded-full bg-[var(--brand)] font-display text-lg font-semibold text-[var(--brand-ink)]"
+              >
+                Entendido
+              </button>
+            </div>
+          </div>
         ) : null}
 
         {(stage === "points" || (stage === "submitting" && fromPoints)) && pointsStep === "code" && otp ? (

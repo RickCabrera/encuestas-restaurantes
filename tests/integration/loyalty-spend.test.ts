@@ -152,7 +152,8 @@ describe("modo mesero: consumo + foto del ticket", () => {
 
 // ───────── Modo SoftRestaurant ─────────
 
-const T0 = new Date("2026-12-20T20:00:00Z");
+// Relativa a hoy: la tablet no acepta encuestas de hace más de unos días.
+const T0 = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 - 48 * 3_600_000);
 const min = (m: number) => new Date(T0.getTime() + m * 60_000).toISOString();
 const check = (folio: string, mesa: string, total: string, o: Partial<PosTableData["cuentas"][number]> = {}) => ({
   folio,

@@ -127,6 +127,13 @@
       "when": 1797847200000,
       "tag": "0017_loyalty_split_bills",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798473600000,
+      "tag": "0018_loyalty_persons",
+      "breakpoints": true
     }
   ]
 }

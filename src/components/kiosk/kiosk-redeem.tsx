@@ -12,7 +12,7 @@ import { kioskStore } from "./storage";
 type Reward = { id: string; name: string; description: string | null; pointsCost: number };
 type Step =
   | { kind: "phone" }
-  | { kind: "rewards"; phone: string; balance: number; rewards: Reward[] }
+  | { kind: "rewards"; phone: string; balance: number; rewards: Reward[]; nightPricing?: boolean }
   | { kind: "whatsapp"; phone: string; reward: Reward; otpId: string; code: string; waLink: string }
   | { kind: "code"; phone: string; reward: Reward; otpId: string; maskedPhone: string }
   | { kind: "done"; rewardName: string; balance: number };
@@ -123,11 +123,17 @@ export function KioskRedeem({ onClose, onActivity }: { onClose: () => void; onAc
               error={error}
               onSubmit={(phone) =>
                 run(async () => {
-                  const r = await api<{ phone: string; balance: number; rewards: Reward[] }>({
+                  const r = await api<{ phone: string; balance: number; rewards: Reward[]; nightPricing?: boolean }>({
                     method: "POST",
                     body: { step: "info", phone },
                   });
-                  setStep({ kind: "rewards", phone: r.phone, balance: r.balance, rewards: r.rewards });
+                  setStep({
+                    kind: "rewards",
+                    phone: r.phone,
+                    balance: r.balance,
+                    rewards: r.rewards,
+                    nightPricing: r.nightPricing,
+                  });
                 })
               }
             />
@@ -139,6 +145,11 @@ export function KioskRedeem({ onClose, onActivity }: { onClose: () => void; onAc
             <p className="mt-6 mb-3 text-center text-lg text-ink-soft">
               {step.rewards.length === 0 ? "Aún no hay premios en el catálogo." : "Elige el premio:"}
             </p>
+            {step.nightPricing ? (
+              <p className="-mt-1 mb-3 text-center text-[15px] text-ink-soft">
+                Horario de noche: cada punto vale menos, por eso los premios cuestan más puntos.
+              </p>
+            ) : null}
             {error ? (
               <p role="alert" className="mb-3 text-center text-[15px] text-chile">
                 {error}

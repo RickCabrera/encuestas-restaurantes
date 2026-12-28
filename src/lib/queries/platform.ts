@@ -138,6 +138,15 @@ export async function listClientPointsBranches(orgId: string) {
       posApiUrl: restaurants.posApiUrl,
       posCheckedAt: restaurants.posCheckedAt,
       posLastError: restaurants.posLastError,
+      posBasis: restaurants.loyaltyPosBasis,
+      personPoints: restaurants.loyaltyPersonPoints,
+      personProduct: restaurants.loyaltyPersonProduct,
+      personShare: restaurants.loyaltyPersonShare,
+      nightFromHour: restaurants.loyaltyNightFromHour,
+      nightEarnPercent: restaurants.loyaltyNightEarnPercent,
+      nightRedeemPercent: restaurants.loyaltyNightRedeemPercent,
+      rules: restaurants.loyaltyRules,
+      slug: restaurants.slug,
     })
     .from(restaurants)
     .where(eq(restaurants.organizationId, orgId))

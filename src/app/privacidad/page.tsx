@@ -20,6 +20,12 @@ export default function PrivacyPage() {
           navegador lo recuerda para la próxima vez.
         </p>
         <p>
+          Si el restaurante da puntos por consumo o por las personas de tu mesa, tomamos de su punto de venta (por ejemplo,
+          SoftRestaurant) solo la cuenta de esa mesa: total, número de personas, productos y formas de pago. No tomamos tu nombre
+          ni datos de tarjetas. Cada restaurante publica sus reglas (cómo se ganan y vencen los puntos, promociones con las que no
+          aplica) en «Reglas del juego», en la pantalla donde escribes tu celular y en el mensaje de WhatsApp.
+        </p>
+        <p>
           Para ejercer tus derechos sobre tu número (acceso, rectificación, cancelación u oposición), contacta al restaurante.
         </p>
         <p>

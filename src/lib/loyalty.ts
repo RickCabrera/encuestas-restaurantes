@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db, type Tx } from "@/db";
 import { loyaltyRewards, loyaltyTransactions, organizations, restaurants } from "@/db/schema";
+import { isNight, rewardCostNow } from "./loyalty-night";
 import type { SessionUser } from "./auth";
 import { dayInTz } from "./dates";
 import { logger } from "./logger";
@@ -179,6 +180,21 @@ export async function earnForResponse(
   return { status: "earned", points: p.points, balance };
 }
 
+/** Horario de noche de la sucursal para canjes: desde qué hora y cuánto vale cada punto. */
+export async function redeemNight(restaurantId: string) {
+  const [r] = await db
+    .select({ fromHour: restaurants.loyaltyNightFromHour, redeemPercent: restaurants.loyaltyNightRedeemPercent })
+    .from(restaurants)
+    .where(eq(restaurants.id, restaurantId));
+  return r ?? { fromHour: null, redeemPercent: 100 };
+}
+
+/** Premio con lo que cuesta ahora en esa sucursal (de noche puede costar más). */
+export async function rewardWithCostNow<T extends { pointsCost: number }>(restaurantId: string, reward: T, at = new Date()) {
+  const night = await redeemNight(restaurantId);
+  return { ...reward, pointsCost: rewardCostNow(reward.pointsCost, night, at), baseCost: reward.pointsCost };
+}
+
 function assertBranch(user: SessionUser, restaurantId: string) {
   if (!user.restaurantIds.includes(restaurantId)) throw new LoyaltyError("Elige una sucursal");
 }
@@ -205,10 +221,12 @@ export async function redeemReward(
       rewardId: input.rewardId,
     });
   }
-  const reward = await db.query.loyaltyRewards.findFirst({
+  const found = await db.query.loyaltyRewards.findFirst({
     where: and(eq(loyaltyRewards.id, input.rewardId), eq(loyaltyRewards.organizationId, user.organizationId)),
   });
-  if (!reward || !reward.active) throw new LoyaltyError("Ese premio ya no está disponible");
+  if (!found || !found.active) throw new LoyaltyError("Ese premio ya no está disponible");
+  // De noche (si la sucursal lo tiene así) cada punto vale menos y el premio cuesta más.
+  const reward = await rewardWithCostNow(input.restaurantId, found);
 
   const balance = await db.transaction(async (tx) => {
     await lockMember(tx, user.organizationId, phone);
@@ -249,10 +267,11 @@ export async function redeemRewardFromDevice(
     if (!input.otpId) throw new LoyaltyError("Falta que el comensal confirme con WhatsApp.");
     await consumeDeviceRedeem(device, { otpId: input.otpId, code: input.code, phone, rewardId: input.rewardId });
   }
-  const reward = await db.query.loyaltyRewards.findFirst({
+  const found = await db.query.loyaltyRewards.findFirst({
     where: and(eq(loyaltyRewards.id, input.rewardId), eq(loyaltyRewards.organizationId, device.organizationId)),
   });
-  if (!reward || !reward.active) throw new LoyaltyError("Ese premio ya no está disponible.");
+  if (!found || !found.active) throw new LoyaltyError("Ese premio ya no está disponible.");
+  const reward = await rewardWithCostNow(device.restaurantId, found);
   const balance = await db.transaction(async (tx) => {
     await lockMember(tx, device.organizationId, phone);
     const current = await getBalance(device.organizationId, phone, tx);
@@ -283,10 +302,13 @@ export async function kioskRedeemInfo(device: KioskDevice, rawPhone: string) {
   if (!phone) throw new LoyaltyError("Escribe un celular de 10 dígitos.");
   await assertProgramOn(device.organizationId);
   const balance = await getBalance(device.organizationId, phone);
+  const night = await redeemNight(device.restaurantId);
+  const now = new Date();
   const rewards = (await listRewards(device.organizationId))
     .filter((r) => r.active)
-    .map((r) => ({ id: r.id, name: r.name, description: r.description, pointsCost: r.pointsCost }));
-  return { phone, balance, rewards };
+    .map((r) => ({ id: r.id, name: r.name, description: r.description, pointsCost: rewardCostNow(r.pointsCost, night, now) }));
+  const nightPricing = isNight(night.fromHour, now) && night.redeemPercent < 100;
+  return { phone, balance, rewards, nightPricing };
 }
 
 /** Ajuste manual (solo administradores): suma o resta puntos con un motivo. No deja el saldo en negativo. */
