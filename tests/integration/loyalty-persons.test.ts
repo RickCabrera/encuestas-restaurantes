@@ -264,7 +264,7 @@ describe("reglas del juego", () => {
     const text = rules!.rules.join(" | ");
     expect(text).toContain("Ganas 1 punto por cada persona de tu mesa (cada buffet que se cobra cuenta como una persona)");
     expect(text).toContain("para quien deja su celular primero");
-    expect(text).toContain("El buffet de cumpleañero no suma puntos.");
+    expect(text).not.toContain("cumpleañero");
     expect(text).not.toContain("$0");
     expect(text).toContain("Desde las 6 de la tarde, al canjear, cada punto vale la mitad");
     expect(text).toContain("vencen a los 3 meses");

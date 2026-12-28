@@ -57,7 +57,6 @@ export function buildLoyaltyRules(p: RulesInput): LoyaltyRules {
       `Ganas ${pts(p.personPoints)} por cada persona de tu mesa${product ? ` (cada ${product} que se cobra cuenta como una persona)` : ""}. Se suman cuando se cobra la cuenta.`,
     );
     rules.push("Los puntos de la mesa son para quien deja su celular primero.");
-    if (product) rules.push(`El ${product} de cumpleañero no suma puntos.`);
     if (p.nightFromHour !== null && p.nightEarnPercent < 100)
       rules.push(`Desde ${nightLabel(p.nightFromHour)}, cada persona da ${share(p.nightEarnPercent, p.personPoints)}.`);
   } else {
