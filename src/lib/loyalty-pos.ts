@@ -238,6 +238,26 @@ function backoff(attempts: number) {
 }
 
 const lastRun = new Map<string, number>();
+
+/**
+ * Cuando el conector manda una mesa recién cobrada, sus pendientes se revisan ya (sin esperar el
+ * siguiente intento, que con una mesa larga puede tardar hasta 15 min) y la revisión de la sucursal
+ * corre en este envío.
+ */
+export async function wakeClaimsForClosedTables(restaurantId: string, mesas: (string | null | undefined)[]) {
+  const keys = new Set(mesas.map(tableKey).filter(Boolean));
+  if (!keys.size) return 0;
+  const pending = await db
+    .select({ id: loyaltyPosClaims.id, tableRef: loyaltyPosClaims.tableRef })
+    .from(loyaltyPosClaims)
+    .where(and(eq(loyaltyPosClaims.restaurantId, restaurantId), eq(loyaltyPosClaims.status, "PENDING")));
+  const ids = pending.filter((c) => keys.has(tableKey(c.tableRef))).map((c) => c.id);
+  if (!ids.length) return 0;
+  await db.update(loyaltyPosClaims).set({ nextCheckAt: new Date() }).where(inArray(loyaltyPosClaims.id, ids));
+  lastRun.delete(restaurantId);
+  return ids.length;
+}
+
 const RUN_EVERY_MS = 60_000;
 
 /**

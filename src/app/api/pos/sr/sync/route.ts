@@ -1,6 +1,6 @@
 import { after, NextResponse } from "next/server";
 import { logger } from "@/lib/logger";
-import { maybeResolvePosClaims } from "@/lib/loyalty-pos";
+import { maybeResolvePosClaims, wakeClaimsForClosedTables } from "@/lib/loyalty-pos";
 import { ingestAgentSync, restaurantForAgentToken, syncSchema } from "@/lib/pos-agent";
 import { rateLimit } from "@/lib/rate-limit";
 import { connectorRelease, publicBaseUrl } from "@/lib/sr-installer";
@@ -36,6 +36,12 @@ export async function POST(req: Request) {
     );
   }
   const saved = await ingestAgentSync(r.id, parsed.data);
+  // Mesas cobradas en la última media hora: sus encuestas pendientes se revisan en este envío.
+  const recent = Date.now() - 30 * 60_000;
+  await wakeClaimsForClosedTables(
+    r.id,
+    parsed.data.checks.filter((c) => c.cerradoAt && !c.cancelado && Date.parse(c.cerradoAt) >= recent).map((c) => c.mesa),
+  );
   // Con cuentas nuevas, los pendientes de esa sucursal se pueden acreditar ya.
   after(() => maybeResolvePosClaims(r.id));
   // El conector 1.1+ se actualiza solo si aquí hay una versión más nueva (y comprueba la huella).

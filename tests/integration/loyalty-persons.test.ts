@@ -308,3 +308,52 @@ describe("conector que se actualiza solo", () => {
     expect(connectorRelease(publicBaseUrl(new Request("http://x/api"))).sha256).toBe(body.agentSha256);
   });
 });
+
+describe("mesa recién cobrada", () => {
+  it("al llegar la cuenta cobrada, la encuesta que esperaba su siguiente revisión se revisa ya", async () => {
+    const c = await setup();
+    const submittedAt = new Date(Date.now() - 70 * 60_000);
+    await submitResponse(
+      {
+        id: randomUUID(),
+        surveyId: c.r.survey.id,
+        answers: answersFor(c.r.byMetric),
+        tableRef: "22",
+        phone: PHONE,
+        submittedAt: submittedAt.toISOString(),
+      },
+      { channel: "KIOSK", deviceId: c.device.id, restaurantId: c.r.restaurant.id },
+    );
+    // Llevaba más de una hora abierta: la siguiente revisión quedó a 15 minutos.
+    await db.update(s.loyaltyPosClaims).set({ attempts: 8, nextCheckAt: new Date(Date.now() + 15 * 60_000) });
+    const closed = new Date();
+    const res = await syncPost(
+      syncRoute,
+      {
+        capturedAt: closed.toISOString(),
+        checks: [
+          {
+            key: "F41",
+            folio: "41",
+            mesa: "22",
+            abiertoAt: new Date(submittedAt.getTime() - 5 * 60_000).toISOString(),
+            cerradoAt: closed.toISOString(),
+            comensales: 4,
+            total: 75000,
+            propina: 0,
+            cancelado: false,
+            pagos: [{ forma: "EFECTIVO", monto: 75000 }],
+            partidas: [buffet(25000, 3), buffet(0)],
+          },
+        ],
+        open: [],
+      },
+      c.token,
+    );
+    expect(res.status).toBe(200);
+    const [claim] = await db.select().from(s.loyaltyPosClaims);
+    expect(claim.nextCheckAt.getTime()).toBeLessThanOrEqual(Date.now());
+    await resolvePosClaims(c.r.restaurant.id);
+    expect(await getBalance(c.org.id, PHONE)).toBe(3);
+  });
+});
